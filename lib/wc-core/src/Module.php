@@ -1,0 +1,110 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Shaim\BankwireQr\WcCore;
+
+/**
+ * Base class for a suite feature module (payment gateway, shipping method,
+ * accounting connector, feed, compliance helper...).
+ *
+ * Analogous to a PrestaShop module class, but here a module is just a small
+ * unit that the Suite can enable/disable and boot. All shared infrastructure
+ * (config, logging, telemetry, updates) lives in the core, not copy-pasted
+ * into every module the way the PrestaShop skeleton does it.
+ */
+abstract class Module
+{
+    /** Stable machine id, e.g. "bankwire_qr". Used as the enable/disable key. */
+    abstract public function id(): string;
+
+    /** Human label shown in the suite dashboard. */
+    abstract public function name(): string;
+
+    /** Called once, only when the module is enabled and WooCommerce is ready. */
+    abstract public function boot(): void;
+
+    /** Short one-line description for the dashboard tile. */
+    public function description(): string
+    {
+        return '';
+    }
+
+    /** Grouping for the dashboard: payment|shipping|accounting|feed|compliance|tools. */
+    public function group(): string
+    {
+        return 'tools';
+    }
+
+    /** Native WooCommerce gateway id used for a direct settings link. */
+    public function paymentGatewayId(): ?string
+    {
+        return null;
+    }
+
+    /** Whether the module is on by default before the merchant touches anything. */
+    public function defaultEnabled(): bool
+    {
+        return false;
+    }
+
+    /**
+     * Optional declarative settings page (shown as a submenu under "Shaim
+     * Suite"). Payment gateways return null - they use the native WooCommerce
+     * gateway settings screen instead.
+     */
+    public function settingsPage(): ?\Shaim\BankwireQr\WcCore\Admin\SettingsPage
+    {
+        return null;
+    }
+
+    /**
+     * Register notices rendered on this module's settings page.
+     *
+     * The hub and solo runtimes call this only while the module is active.
+     */
+    public function registerSettingsNotices(): void
+    {
+    }
+
+    /** Called once when the module is switched on in the dashboard. */
+    public function onEnable(): void
+    {
+    }
+
+    /** Called once when the module is switched off (e.g. cancel schedules). */
+    public function onDisable(): void
+    {
+    }
+
+    /** Create/upgrade DB tables. Run on plugin activation and on enable. */
+    public function install(): void
+    {
+    }
+
+    /**
+     * Register rewrite rules needed by the module during activation/upgrade.
+     * Return true when WordPress should flush its persisted rewrite rules.
+     */
+    public function registerRewriteRules(): bool
+    {
+        return false;
+    }
+
+    /** Drop module data (called on uninstall, if the module opts in). */
+    public function uninstall(): void
+    {
+    }
+
+    /**
+     * Extra admin screens (beyond the settings page) registered as submenus when
+     * the module is enabled. The optional parent_slug overrides the runtime's
+     * default menu parent.
+     *
+     * @return array<int,array{slug:string,title:string,callback:callable,parent_slug?:string}>
+     */
+    public function adminPages(): array
+    {
+        return [];
+    }
+}
