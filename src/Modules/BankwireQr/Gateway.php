@@ -8,6 +8,7 @@ use Shaim\BankwireQr\WcCore\Bank\Iban;
 use Shaim\BankwireQr\WcCore\Payment\Gateway as BaseGateway;
 use Shaim\BankwireQr\WcCore\Payment\QrRenderer;
 use Shaim\BankwireQr\WcCore\Payment\Spayd;
+use Shaim\BankwireQr\WcCore\VariableSymbol;
 use Throwable;
 use WC_Order;
 
@@ -133,6 +134,24 @@ class Gateway extends BaseGateway
                 'desc_tip'    => true,
                 'description' => __('Pouzije se jen pri cizi mene spolu s IBAN pro cizi menu.', 'bankglyph-qr-payments'),
             ],
+            'currency_accounts' => [
+                'title'       => __('Ucty podle meny', 'bankglyph-qr-payments'),
+                'type'        => 'textarea',
+                'default'     => '',
+                'description' => __('Volitelne, jeden radek MENA|IBAN|BIC. Prazdne zachova dosavadni CZK/EUR nastaveni.', 'bankglyph-qr-payments'),
+            ],
+            'creditor_name' => [
+                'title'       => __('Nazev prijemce pro EPC QR', 'bankglyph-qr-payments'),
+                'type'        => 'text',
+                'default'     => '',
+                'description' => __('Povinne jen pro evropsky EPC QR.', 'bankglyph-qr-payments'),
+            ],
+            'qr_country_routing' => [
+                'title'   => __('QR podle zeme zakaznika', 'bankglyph-qr-payments'),
+                'type'    => 'checkbox',
+                'label'   => __('CZ = SPAYD, SK = Pay by square, ostatni zeme = EPC pri EUR', 'bankglyph-qr-payments'),
+                'default' => 'no',
+            ],
             'vs_source' => [
                 'title'   => __('Variabilni symbol', 'bankglyph-qr-payments'),
                 'type'    => 'select',
@@ -163,7 +182,13 @@ class Gateway extends BaseGateway
                 'desc_tip'    => true,
                 'description' => __('Procenta z mezisouctu kosiku (bez dopravy). 0 = zadna. Kombinuje se s pevnou castkou.', 'bankglyph-qr-payments'),
             ],
+            'discount_min_total' => ['title' => __('Minimalni hodnota objednavky pro slevu', 'bankglyph-qr-payments'), 'type' => 'text', 'default' => '0'],
+            'discount_max_amount' => ['title' => __('Maximalni vyska slevy', 'bankglyph-qr-payments'), 'type' => 'text', 'default' => '0'],
+            'discount_excluded_roles' => ['title' => __('Role bez slevy', 'bankglyph-qr-payments'), 'type' => 'textarea', 'default' => '', 'description' => __('Jeden slug role na radek.', 'bankglyph-qr-payments')],
+            'order_status' => ['title' => __('Stav objednavky po zvoleni platby', 'bankglyph-qr-payments'), 'type' => 'select', 'options' => $this->orderStatusOptions(), 'default' => 'on-hold'],
         ];
+
+        $this->form_fields = $this->parityFields($this->form_fields, false);
     }
 
     public function discountFixed(): float
@@ -192,7 +217,23 @@ class Gateway extends BaseGateway
         }
 
         $base     = (float) $cart->get_subtotal();
+        $minimum = max(0.0, (float) str_replace(',', '.', (string) $this->get_option('discount_min_total', '0')));
+        if ($minimum > 0.0 && method_exists($cart, 'get_total') && (float) $cart->get_total('edit') < $minimum) {
+            return 0.0;
+        }
+        $excludedRoles = array_filter(array_map('sanitize_key', preg_split('/[\s,;]+/', (string) $this->get_option('discount_excluded_roles', '')) ?: []));
+        if ($excludedRoles !== [] && function_exists('wp_get_current_user')) {
+            $roles = (array) wp_get_current_user()->roles;
+            if (array_intersect($roles, $excludedRoles) !== []) {
+                return 0.0;
+            }
+        }
         $discount = $fixed + ($base * $percent / 100);
+        $maximum = max(0.0, (float) str_replace(',', '.', (string) $this->get_option('discount_max_amount', '0')));
+        if ($maximum > 0.0) {
+            $discount = min($discount, $maximum);
+        }
+        $discount = min($discount, max(0.0, $base - 0.01));
 
         return -round($discount, 2); // zaporny = sleva
     }
@@ -208,7 +249,10 @@ class Gateway extends BaseGateway
             return ['result' => 'failure', 'redirect' => ''];
         }
 
-        return $this->completeOffline($order, 'on-hold', __('Ceka na platbu prevodem.', 'bankglyph-qr-payments'));
+        $order->update_meta_data('_shaim_bankwire_variable_symbol', $this->variableSymbol($order));
+        $order->save();
+
+        return $this->completeOffline($order, $this->targetOrderStatus(), __('Ceka na platbu prevodem.', 'bankglyph-qr-payments'));
     }
 
     /**
@@ -255,6 +299,10 @@ class Gateway extends BaseGateway
      */
     private function resolveIban(string $currency = 'CZK'): string
     {
+        $account = $this->currencyAccount($currency);
+        if ($account !== null) {
+            return $account['iban'];
+        }
         if ($currency !== 'CZK') {
             $eurIban = strtoupper(preg_replace('/\s+/', '', (string) $this->get_option('eur_iban')) ?? '');
             if ($eurIban !== '') {
@@ -290,6 +338,10 @@ class Gateway extends BaseGateway
      */
     private function resolveBic(string $currency = 'CZK'): string
     {
+        $account = $this->currencyAccount($currency);
+        if ($account !== null) {
+            return $account['bic'];
+        }
         if ($currency !== 'CZK'
             && trim((string) $this->get_option('eur_iban')) !== ''
         ) {
@@ -301,17 +353,16 @@ class Gateway extends BaseGateway
 
     private function variableSymbol(WC_Order $order): string
     {
-        $orderId = substr(preg_replace('/\D/', '', (string) $order->get_id()) ?? '', 0, 10);
-        if ($orderId === false) {
-            $orderId = '';
+        $stored = VariableSymbol::exact((string) $order->get_meta('_shaim_bankwire_variable_symbol'));
+        if ($stored !== '') {
+            return $stored;
         }
+
         if ($this->get_option('vs_source') === 'order_id') {
-            return $orderId;
+            return VariableSymbol::resolve((int) $order->get_id());
         }
 
-        $vs = preg_replace('/\D/', '', (string) $order->get_order_number()) ?? '';
-
-        return $vs !== '' && strlen($vs) <= 10 ? $vs : $orderId;
+        return VariableSymbol::resolve((int) $order->get_id(), (string) $order->get_order_number());
     }
 
     /**
@@ -358,7 +409,8 @@ class Gateway extends BaseGateway
     {
         $normalizedIban = strtoupper(preg_replace('/\s+/', '', $iban) ?? '');
         $amount         = number_format((float) $order->get_total(), 2, '.', '');
-        $cacheContext   = hash('sha256', $normalizedIban . '|' . $amount);
+        $vs             = $this->variableSymbol($order);
+        $cacheContext   = hash('sha256', $normalizedIban . '|' . $amount . '|' . $vs);
         $cached         = (string) $order->get_meta('_shaim_bankwire_sk_qr');
         $cachedContext  = (string) $order->get_meta('_shaim_bankwire_sk_qr_context');
         if ($cached !== '' && $cachedContext === $cacheContext) {
@@ -448,8 +500,21 @@ class Gateway extends BaseGateway
         $bic = $this->resolveBic($currency);
         $vs  = $this->variableSymbol($order);
 
-        // Rozhodujeme CZ SPAYD vs SK Pay by square dle IBAN prefixu
-        if ($this->isSkIban($iban)) {
+        $customerCountry = self::routingCountry($order);
+        $routing = $this->get_option('qr_country_routing', 'no') === 'yes';
+        if ($routing && $customerCountry !== '' && !in_array($customerCountry, ['CZ', 'SK'], true)) {
+            $qrDataUri = '';
+            $epcPayload = $this->epcPayload(
+                $iban,
+                $bic,
+                (string) $this->get_option('creditor_name', ''),
+                $order->get_currency(),
+                (float) $order->get_total(),
+                str_replace('{order_number}', $order->get_order_number(), (string) $this->get_option('message'))
+            );
+            $qrContent = $epcPayload !== '' ? QrRenderer::svg($epcPayload, 5) : '';
+            $isSvg = true;
+        } elseif (($routing && $customerCountry === 'SK') || (!$routing && $this->isSkIban($iban))) {
             $qrContent  = '';
             $qrDataUri  = $this->cachedSkQrDataUri($order, $iban, $bic);
             $isSvg      = false;
@@ -483,5 +548,84 @@ class Gateway extends BaseGateway
         <?php
 
         return (string) ob_get_clean();
+    }
+
+    private static function routingCountry(WC_Order $order): string
+    {
+        $billingCountry = method_exists($order, 'get_billing_country')
+            ? strtoupper(trim((string) $order->get_billing_country()))
+            : '';
+        if ($billingCountry !== '') {
+            return $billingCountry;
+        }
+
+        return method_exists($order, 'get_shipping_country')
+            ? strtoupper(trim((string) $order->get_shipping_country()))
+            : '';
+    }
+
+    /** @return array{iban:string,bic:string}|null */
+    private function currencyAccount(string $currency): ?array
+    {
+        $currency = strtoupper(trim($currency));
+        foreach (preg_split('/\r\n|\r|\n/', (string) $this->get_option('currency_accounts', '')) ?: [] as $line) {
+            $parts = array_map('trim', explode('|', $line, 3));
+            if (count($parts) < 2 || strtoupper($parts[0]) !== $currency) {
+                continue;
+            }
+            $iban = strtoupper(preg_replace('/\s+/', '', $parts[1]) ?? '');
+            $bic = strtoupper(preg_replace('/\s+/', '', $parts[2] ?? '') ?? '');
+            if (Iban::isValid($iban) && ($bic === '' || preg_match('/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/', $bic) === 1)) {
+                return ['iban' => $iban, 'bic' => $bic];
+            }
+        }
+
+        return null;
+    }
+
+    public static function epcPayload(string $iban, string $bic, string $name, string $currency, float $amount, string $message): string
+    {
+        $iban = strtoupper(preg_replace('/\s+/', '', $iban) ?? '');
+        $bic = strtoupper(preg_replace('/\s+/', '', $bic) ?? '');
+        $clean = static function (string $value, int $limit): string {
+            $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', trim($value)) ?? '';
+
+            return mb_substr($value, 0, $limit);
+        };
+        $name = $clean($name, 70);
+        if (!Iban::isValid($iban) || $name === '' || strtoupper($currency) !== 'EUR' || $amount <= 0.0) {
+            return '';
+        }
+        $version = '001';
+        if (preg_match('/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/', $bic) !== 1) {
+            $eea = ['AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IS', 'IT', 'LI', 'LT', 'LU', 'LV', 'MT', 'NL', 'NO', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK'];
+            if ($bic !== '' || !in_array(substr($iban, 0, 2), $eea, true)) {
+                return '';
+            }
+            $version = '002';
+            $bic = '';
+        }
+        $fields = ['BCD', $version, '1', 'SCT', $bic, $name, $iban, 'EUR' . number_format($amount, 2, '.', ''), '', '', $clean($message, 140), ''];
+
+        return rtrim(implode("\n", $fields), "\n");
+    }
+
+    /** @return array<string,string> */
+    private function orderStatusOptions(): array
+    {
+        $statuses = function_exists('wc_get_order_statuses') ? (array) wc_get_order_statuses() : ['wc-on-hold' => __('Ceka na platbu', 'bankglyph-qr-payments')];
+        $result = [];
+        foreach ($statuses as $status => $label) {
+            $result[preg_replace('/^wc-/', '', (string) $status)] = (string) $label;
+        }
+
+        return $result;
+    }
+
+    private function targetOrderStatus(): string
+    {
+        $selected = sanitize_key((string) $this->get_option('order_status', 'on-hold'));
+
+        return array_key_exists($selected, $this->orderStatusOptions()) ? $selected : 'on-hold';
     }
 }

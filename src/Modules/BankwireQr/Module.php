@@ -51,6 +51,20 @@ final class Module extends CoreModule
         return true;
     }
 
+    /**
+     * @return string[]
+     */
+    public function usage(): array
+    {
+        return [
+            __('Prida do pokladny platbu bankovnim prevodem a k ni QR kod, podle ktereho zakaznik zaplati z mobilni banky bez prepisovani cisla uctu.', 'bankglyph-qr-payments'),
+            __('Vlastni stranku nastaveni modul nema - vse najdete ve WooCommerce - Nastaveni - Platby - Bankovni prevod (QR platba), kde platbu take musite zapnout (vychozi je vypnuta).', 'bankglyph-qr-payments'),
+            __('Aby se QR kod vykreslil, vyplnte IBAN, nebo cislo uctu a kod banky; bez nich se platba nabidne, ale kod chybi.', 'bankglyph-qr-payments'),
+            __('Zakaznik QR kod uvidi na dekovaci strance po objednavce a v e-mailu s objednavkou.', 'bankglyph-qr-payments'),
+            __('Slevu za platbu prevodem zapnete zadanim pevne castky nebo procent - v kosiku se prepocita hned po vyberu teto platby.', 'bankglyph-qr-payments'),
+        ];
+    }
+
     public function boot(): void
     {
         add_filter('woocommerce_payment_gateways', static function (array $gateways): array {
@@ -69,7 +83,9 @@ final class Module extends CoreModule
         // Label zobrazujeme jen kdyz je skutecne sleva nenulova.
         SurchargeFee::register(
             'shaim_bankwire',
-            __('Sleva za platbu prevodem', 'bankglyph-qr-payments'),
+            static function (): string {
+                return __('Sleva za platbu prevodem', 'bankglyph-qr-payments');
+            },
             static function ($cart): float {
                 return (new Gateway())->calculateDiscount($cart);
             }

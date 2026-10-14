@@ -24,17 +24,21 @@ final class Blocks extends BlocksSupport
 
     public function is_active(): bool
     {
-        return ($this->settings['enabled'] ?? 'no') === 'yes';
+        return $this->parityIsActive($this->settings);
     }
 
     public function get_payment_method_script_handles(): array
     {
         $handle = 'shaim-bankwire-qr-blocks';
+        $parity = $this->parityScript(
+            \Shaim\BankwireQr\WcCore\Suite::instance()->assetUrl(static::class, 'assets/js/payment-parity-blocks.js'),
+            SHAIM_BANKWIRE_VERSION
+        );
 
         wp_register_script(
             $handle,
             \Shaim\BankwireQr\WcCore\Suite::instance()->assetUrl(static::class, 'assets/js/bankwire-qr-blocks.js'),
-            ['wc-blocks-registry', 'wp-element', 'wp-html-entities', 'wp-i18n'],
+            [$parity],
             SHAIM_BANKWIRE_VERSION,
             true
         );
@@ -49,10 +53,10 @@ final class Blocks extends BlocksSupport
     /** @return array<string, mixed> */
     public function get_payment_method_data(): array
     {
-        return [
+        return array_merge([
             'title'       => $this->settings['title'] ?? __('Bankovni prevod (QR platba)', 'bankglyph-qr-payments'),
             'description' => $this->settings['description'] ?? '',
             'supports'    => ['products'],
-        ];
+        ], $this->parityData($this->settings));
     }
 }

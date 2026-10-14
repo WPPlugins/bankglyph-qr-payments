@@ -1,26 +1,26 @@
-=== BankGlyph QR Payments for WooCommerce ===
+=== QR platba bankovním převodem pro WooCommerce (SPAYD a Pay by square) ===
 Contributors: dominikshaim
-Tags: woocommerce, bank transfer, qr code, spayd, pay by square
+Tags: QR platba, bankovní převod, spayd, pay by square, woocommerce
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.2
 WC tested up to: 10.8
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Adds bank transfer payments with locally generated SPAYD QR codes and Slovak Pay by square support.
+Platba převodem s QR kódem v pokladně i v e-mailu. SPAYD pro ČR, Pay by square pro SK, EPC QR pro eura.
 
 == Description ==
 
 BankGlyph QR Payments for WooCommerce adds an offline bank transfer gateway to the classic and block checkout. After an order is placed, the plugin shows the payment details and a QR code on the order-received page and in supported HTML order emails.
 
-For the main account, enter either an IBAN or a Czech domestic account number together with its bank code. A Czech domestic account is converted to a CZ IBAN locally. You can also configure an optional BIC/SWIFT code and a second IBAN plus BIC/SWIFT for every order whose currency is not CZK. If the second IBAN is empty, the main account is used.
+For the main account, enter either an IBAN or a Czech domestic account number together with its bank code. A Czech domestic account is converted to a CZ IBAN locally. You can also configure an optional BIC/SWIFT code, a fallback IBAN for non-CZK orders, and individual IBAN/BIC rules for selected currencies.
 
-For an IBAN that does not start with SK, the plugin builds the Czech SPAYD payload and renders its QR code locally. The payload contains the IBAN, optional BIC/SWIFT, order amount, currency, variable symbol, and recipient message. For an IBAN that starts with SK, the plugin requests a Slovak Pay by square PNG from QRGenerator.sk as described below.
+By default, an IBAN beginning with SK uses Slovak Pay by square and every other IBAN uses a locally rendered Czech SPAYD payload. Optional customer-country routing can instead use SPAYD for Czech customers, Pay by square for Slovak customers, and an EPC QR code for other customers paying in EUR.
 
-The variable symbol can use the order number or order ID. The recipient message supports the `{order_number}` placeholder. An optional fixed discount, percentage discount, or both can be applied when the customer selects this payment method.
+The variable symbol can use the order number or order ID. The recipient message supports the `{order_number}` placeholder. An optional fixed discount, percentage discount, or both can be applied when the customer selects this payment method. The discount can have a minimum order value, a maximum amount, and excluded customer roles. The gateway can also be limited to selected shipping methods and can move new orders to a chosen WooCommerce status.
 
 The gateway places the order on hold while waiting for payment. The plugin declares compatibility with HPOS and the WooCommerce block checkout.
 
@@ -28,7 +28,7 @@ The public plugin does not contact WooModuly.cz for licensing, telemetry, or upd
 
 == External service: QRGenerator.sk ==
 
-The plugin calls `https://api.qrgenerator.sk/by-square/pay/qr.png` only when WooCommerce renders payment instructions for an order whose resolved IBAN starts with `SK` and no reusable result is cached.
+The plugin calls `https://api.qrgenerator.sk/by-square/pay/qr.png` only when WooCommerce renders payment instructions routed to Slovak Pay by square and no reusable result is cached. This happens for an SK IBAN with the default routing, or for a Slovak customer when optional customer-country routing is enabled.
 
 The GET query contains the IBAN, order amount and currency, the current due date, variable symbol, an empty specific symbol, constant symbol `0`, recipient message, the store name as beneficiary name, and image rendering options. The merchant-defined recipient message is sent after `{order_number}` is replaced. The service returns a Pay by square PNG. BIC/SWIFT and separate customer name, email, billing, or shipping fields are not added to the request.
 
@@ -40,14 +40,14 @@ QRGenerator.sk requires no account or API key. Its documentation states that API
 
 [Service documentation, data-handling statement, and Fair Use Policy](https://www.qrgenerator.sk/)
 
-No payment details are sent to QRGenerator.sk for an IBAN that does not start with `SK`; that QR code is generated locally as SPAYD.
+No payment details are sent to QRGenerator.sk when the payment is routed to SPAYD or EPC; those QR codes are generated locally.
 
 == Installation ==
 
 1. Install and activate the plugin in WordPress.
-2. Open WooCommerce > Settings > Payments > Bank Transfer QR Payment.
+2. Open WooCommerce > Settings > Payments > BankGlyph QR Payments.
 3. Enable the gateway and enter the main IBAN, or a Czech account number and bank code.
-4. Optionally enter BIC/SWIFT, a second account for non-CZK orders, the recipient message, and a payment discount.
+4. Optionally configure currency accounts, QR routing, the recipient message, payment discount rules, shipping restrictions, and the resulting order status.
 
 WooCommerce must be active.
 
@@ -55,11 +55,11 @@ WooCommerce must be active.
 
 = Which QR formats are supported? =
 
-An IBAN beginning with `SK` uses Slovak Pay by square through QRGenerator.sk. Every other IBAN uses a SPAYD payload rendered locally by the bundled QR library.
+By default, an IBAN beginning with `SK` uses Slovak Pay by square through QRGenerator.sk and every other IBAN uses locally rendered SPAYD. Optional customer-country routing adds locally rendered EPC QR for eligible EUR orders outside the Czech Republic and Slovakia.
 
 = Which bank details can I configure? =
 
-You can enter a primary IBAN and optional BIC/SWIFT, or generate the primary CZ IBAN from a Czech account number and four-digit bank code. A second IBAN and BIC/SWIFT can be used for every non-CZK order.
+You can enter a primary IBAN and optional BIC/SWIFT, or generate the primary CZ IBAN from a Czech account number and four-digit bank code. A fallback account can be used for non-CZK orders, and individual currencies can have their own IBAN and BIC/SWIFT.
 
 = Where is the QR code displayed? =
 
@@ -76,11 +76,15 @@ No. This public version is free and WordPress.org provides its updates.
 == Screenshots ==
 
 1. Gateway settings with the primary account, optional non-CZK account, variable symbol, recipient message, and payment discount.
-2. Bank Transfer QR Payment available in the classic WooCommerce checkout.
-3. Bank Transfer QR Payment available in the WooCommerce block checkout.
+2. BankGlyph QR Payments available in the classic WooCommerce checkout.
+3. BankGlyph QR Payments available in the WooCommerce block checkout.
 4. Payment instructions and the generated SPAYD QR code after an order is placed.
 
 == Changelog ==
+
+= 1.0.1 =
+* Added currency-specific accounts and optional SPAYD, Pay by square, and EPC routing.
+* Added shipping-method restrictions, selectable order status, and more precise discount rules.
 
 = 1.0.0 =
 * Initial public release as a standalone free plugin.

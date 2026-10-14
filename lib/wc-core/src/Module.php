@@ -107,4 +107,27 @@ abstract class Module
     {
         return [];
     }
+
+    /**
+     * Navod k pouziti modulu, vykresleny nahore na jeho strance nastaveni.
+     *
+     * Vznikl 2026-09-06 z realneho ticketu: zakaznik mel modul nainstalovany i
+     * aktivovany, ale nemel odkud zjistit, ze se formular vklada zkratkou -
+     * zkratka byla zminena jen na sekundarni strance se seznamem zadosti. Zeptal
+     * se AI, ta si nazev zkratky vymyslela a on tri dny zkousel neexistujici kod.
+     * Navod proto patri tam, kde se modul nastavuje, ne do souboru v ZIPu.
+     *
+     * Prvni radek je shrnuti "k cemu to je", dalsi nesou to, co obchodnik
+     * potrebuje k rozjeti: kam se to na webu vlozi, co uz je zapnute a na cem to
+     * zavisi. Presny tvar zkratky sem patri VZDY - je to jedina vec, kterou
+     * uzivatel nikde jinde neuhodne.
+     *
+     * Prazdne pole = blok se nevykresli.
+     *
+     * @return string[]
+     */
+    public function usage(): array
+    {
+        return [];
+    }
 }

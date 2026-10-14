@@ -73,7 +73,7 @@ final class PublicRuntime
 
         $module->install();
         self::flushRewriteRules($module);
-        self::migrateSecrets($module);
+        self::migrateSettings($module);
         update_option($option, $version, false);
     }
 
@@ -84,12 +84,13 @@ final class PublicRuntime
         }
     }
 
-    private static function migrateSecrets(Module $module): void
+    private static function migrateSettings(Module $module): void
     {
         try {
             $page = $module->settingsPage();
             if ($page !== null) {
                 $page->migrateSecrets();
+                $page->migrateValues();
             }
         } catch (\Throwable $e) {
             return;
@@ -127,8 +128,13 @@ final class PublicRuntime
         $page = $module->settingsPage();
         if ($page !== null) {
             $module->registerSettingsNotices();
+            $page->setUsage($module->usage());
             add_submenu_page('', $page->title(), $page->title(), 'manage_woocommerce', $page->menuSlug(), [$page, 'render']);
         }
+
+        // Navod na obrazovkach, ktere nase SettingsPage nepouzivaji (nativni
+        // nastaveni platebni brany, WooCommerce - Doprava).
+        Admin\UsageBlock::hook($module);
 
         foreach ($module->adminPages() as $adminPage) {
             if (!isset($adminPage['slug'], $adminPage['title'], $adminPage['callback'])) {
@@ -136,7 +142,12 @@ final class PublicRuntime
             }
 
             $parentSlug = isset($adminPage['parent_slug']) ? (string) $adminPage['parent_slug'] : '';
-            add_submenu_page($parentSlug, (string) $adminPage['title'], (string) $adminPage['title'], 'manage_woocommerce', (string) $adminPage['slug'], $adminPage['callback']);
+            // Modul bez vlastni SettingsPage nema navod kde ukazat - dostane ho
+            // nad svoji jedinou obrazovku.
+            $callback = $page === null
+                ? Admin\UsageBlock::wrap($adminPage['callback'], $module->usage())
+                : $adminPage['callback'];
+            add_submenu_page($parentSlug, (string) $adminPage['title'], (string) $adminPage['title'], 'manage_woocommerce', (string) $adminPage['slug'], $callback);
         }
     }
 }

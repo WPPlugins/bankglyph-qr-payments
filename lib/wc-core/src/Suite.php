@@ -104,7 +104,17 @@ final class Suite
         $this->assetBases[trim($namespacePrefix, '\\') . '\\'] = rtrim($url, '/') . '/';
     }
 
-    /** Sestavi URL assetu pro volajici tridu (resi monolit i samostatny plugin). */
+    /**
+     * Sestavi URL assetu pro volajici tridu (resi monolit i samostatny plugin).
+     *
+     * Navratovy typ je zuzeny zamerne: `wp_register_script()` a `wp_enqueue_script()` prijimaji
+     * podle stubu WordPressu 7.1 jen `non-empty-string|false`. Prazdny retezec by neskoncil chybou,
+     * ale registraci handle bez zdroje - skript by se tise nikdy nenacetl.
+     *
+     * @param non-empty-string $relative
+     *
+     * @return non-empty-string
+     */
     public function assetUrl(string $forClass, string $relative): string
     {
         $forClass = ltrim($forClass, '\\');
@@ -120,7 +130,12 @@ final class Suite
             $best = defined('SHAIM_WC_SUITE_URL') ? SHAIM_WC_SUITE_URL : '';
         }
 
-        return $best . ltrim($relative, '/');
+        $path = ltrim($relative, '/');
+
+        // Cesta ze samych lomitek je nesmyslny vstup, ktery zadny dnesni volajici neposila
+        // (vsech 64 mist predava literal typu 'assets/js/x.js'). Vetev tu je proto, aby byl
+        // navratovy typ dokazatelny bez castu a bez potlaceni.
+        return $path === '' ? $relative : $best . $path;
     }
 
     public function pluginFile(): string

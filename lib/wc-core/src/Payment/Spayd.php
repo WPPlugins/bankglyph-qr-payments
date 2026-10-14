@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Shaim\BankwireQr\WcCore\Payment;
 
 use DateTimeInterface;
+use Shaim\BankwireQr\WcCore\VariableSymbol;
 
 /**
  * Builder for the Czech "QR Platba" / SPAYD payload (Short Payment Descriptor).
@@ -46,9 +47,9 @@ final class Spayd
 
     public function variableSymbol(string $vs): self
     {
-        $vs = preg_replace('/\D/', '', $vs) ?? '';
+        $vs = VariableSymbol::exact($vs);
         unset($this->fields['X-VS']);
-        if ($vs !== '' && strlen($vs) <= 10) {
+        if ($vs !== '') {
             $this->fields['X-VS'] = $vs;
         }
 

@@ -17,6 +17,13 @@ final class SurchargeFee
     private static string $storeApiNamespace = '';
 
     /**
+     * @param string|callable $label      popisek polozky v souhrnu kosiku. Platebni moduly
+     *                                    bootuji uz na plugins_loaded (aby brana stihla naskocit
+     *                                    do seznamu WooCommerce), ale jazykovy katalog se nacita
+     *                                    az na init@-1, takze `__()` vyhodnocene pri jejich bootu
+     *                                    vrati holy msgid ("Dobirka" misto "Dobírka") a ten se
+     *                                    ulozi i do objednavky a na fakturu. Predavej proto
+     *                                    fn(): string, ktera se vyhodnoti az pri prepoctu kosiku.
      * @param callable $amount            fn(\WC_Cart $cart): float
      * @param bool     $taxable           propaguje se do WC_Cart::add_fee() jako 3. parametr.
      *                                    true = WC k polozce dopocita DPH, false = polozka bez DPH
@@ -28,7 +35,7 @@ final class SurchargeFee
      *                                    (viz netFromGross), aby vysledny gross poplatek = nastavena
      *                                    hodnota. Vychozi false = zachovani BC (castka = zaklad).
      */
-    public static function register(string $gatewayId, string $label, callable $amount, bool $taxable = true, bool $amountIncludesTax = false): void
+    public static function register(string $gatewayId, $label, callable $amount, bool $taxable = true, bool $amountIncludesTax = false): void
     {
         if (self::$storeApiNamespace === '') {
             self::$storeApiNamespace = 'shaim-surcharge-' . $gatewayId;
@@ -57,7 +64,7 @@ final class SurchargeFee
                 $fee = self::netFromGross($fee);
             }
 
-            $cart->add_fee($label, $fee, $taxable);
+            $cart->add_fee(is_callable($label) ? (string) $label() : (string) $label, $fee, $taxable);
         });
 
         // Payment modules boot after woocommerce_blocks_loaded. Register the Store API
