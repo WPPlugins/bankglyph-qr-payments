@@ -26,12 +26,18 @@ use WC_Order;
  * core class and rendered with QrRenderer::svg(). The distinction is purely
  * IBAN-prefix-based -- no separate "CZ/SK mode" setting needed.
  *
+ * E-mails carry the QR as a PNG embedded via Content-ID: Gmail drops both inline
+ * SVG and data URI images, Outlook, Yahoo and Seznam drop inline SVG.
+ *
  * Discount: registered via SurchargeFee with a negative amount so the cart
  * totals update live on the checkout page.
  */
 class Gateway extends BaseGateway
 {
     private static bool $displayHooksRegistered = false;
+
+    /** @var array<string,string> PNG QR kody pro e-maily tohoto requestu, klic = Content-ID */
+    private static array $emailImages = [];
 
     public function __construct()
     {
@@ -52,6 +58,7 @@ class Gateway extends BaseGateway
         if (!self::$displayHooksRegistered) {
             add_action('woocommerce_thankyou_' . $this->id, [$this, 'renderQrOnThankyou']);
             add_action('woocommerce_email_before_order_table', [$this, 'renderQrInEmail'], 20, 4);
+            add_action('phpmailer_init', [self::class, 'embedEmailImages']);
             self::$displayHooksRegistered = true;
         }
     }
@@ -289,7 +296,49 @@ class Gateway extends BaseGateway
             return;
         }
 
-        echo $this->qrHtml($order); // phpcs:ignore WordPress.Security.EscapeOutput -- trusted SVG/PNG + escaped fields
+        echo $this->qrHtml($order, true); // phpcs:ignore WordPress.Security.EscapeOutput -- trusted SVG/PNG + escaped fields
+    }
+
+    /**
+     * phpmailer_init: prilozi QR obrazky, na ktere odkazuje telo prave odesilaneho e-mailu.
+     *
+     * @param mixed $phpmailer PHPMailer\PHPMailer\PHPMailer
+     *
+     * @return void
+     */
+    public static function embedEmailImages($phpmailer): void
+    {
+        if (!is_object($phpmailer) || !method_exists($phpmailer, 'addStringEmbeddedImage')) {
+            return;
+        }
+
+        foreach (self::$emailImages as $cid => $png) {
+            if (strpos((string) $phpmailer->Body, 'cid:' . $cid) !== false) {
+                $phpmailer->addStringEmbeddedImage($png, $cid, 'qr-platba.png', 'base64', 'image/png');
+            }
+        }
+    }
+
+    /**
+     * Ulozi PNG z data URI pro embedEmailImages() a vrati odkaz cid: na nej. Jiny vstup nez PNG
+     * data URI vrati prazdny retezec, takze se do e-mailu nedostane rozbity obrazek.
+     *
+     * @param string $dataUri
+     *
+     * @return string
+     */
+    private static function emailImageSrc(string $dataUri): string
+    {
+        $prefix = 'data:image/png;base64,';
+        $png    = strncmp($dataUri, $prefix, strlen($prefix)) === 0 ? base64_decode(substr($dataUri, strlen($prefix)), true) : false;
+        if ($png === false || $png === '') {
+            return '';
+        }
+
+        $cid = 'shaim-bankwire-qr-' . substr(hash('sha256', $png), 0, 20);
+        self::$emailImages[$cid] = $png;
+
+        return 'cid:' . $cid;
     }
 
     /**
@@ -489,7 +538,7 @@ class Gateway extends BaseGateway
         return 'data:image/png;base64,' . base64_encode($png);
     }
 
-    private function qrHtml(WC_Order $order): string
+    private function qrHtml(WC_Order $order, bool $email = false): string
     {
         $currency = $order->get_currency();
         $iban     = $this->resolveIban($currency);
@@ -502,9 +551,11 @@ class Gateway extends BaseGateway
 
         $customerCountry = self::routingCountry($order);
         $routing = $this->get_option('qr_country_routing', 'no') === 'yes';
+        $payload     = '';
+        $qrDataUri   = '';
+        $payBySquare = false;
         if ($routing && $customerCountry !== '' && !in_array($customerCountry, ['CZ', 'SK'], true)) {
-            $qrDataUri = '';
-            $epcPayload = $this->epcPayload(
+            $payload = $this->epcPayload(
                 $iban,
                 $bic,
                 (string) $this->get_option('creditor_name', ''),
@@ -512,18 +563,19 @@ class Gateway extends BaseGateway
                 (float) $order->get_total(),
                 str_replace('{order_number}', $order->get_order_number(), (string) $this->get_option('message'))
             );
-            $qrContent = $epcPayload !== '' ? QrRenderer::svg($epcPayload, 5) : '';
-            $isSvg = true;
         } elseif (($routing && $customerCountry === 'SK') || (!$routing && $this->isSkIban($iban))) {
-            $qrContent  = '';
-            $qrDataUri  = $this->cachedSkQrDataUri($order, $iban, $bic);
-            $isSvg      = false;
+            $qrDataUri   = $this->cachedSkQrDataUri($order, $iban, $bic);
+            $payBySquare = true;
         } else {
-            $payload    = $this->buildSpayd($order);
-            $qrDataUri  = '';
-            $qrContent  = ($payload !== null) ? QrRenderer::svg($payload, 5) : '';
-            $isSvg      = true;
+            $payload = (string) $this->buildSpayd($order);
         }
+
+        // Bez GD zustane v e-mailu SVG jako driv.
+        if ($email && $payload !== '') {
+            $qrDataUri = QrRenderer::pngDataUri($payload, 8);
+        }
+        $qrContent = ($payload !== '' && $qrDataUri === '') ? QrRenderer::svg($payload, 5) : '';
+        $qrSrc     = ($email && $qrDataUri !== '') ? self::emailImageSrc($qrDataUri) : $qrDataUri;
 
         ob_start();
         ?>
@@ -535,13 +587,16 @@ class Gateway extends BaseGateway
             <?php endif; ?>
             <p style="margin:0 0 4px;"><strong><?php esc_html_e('Castka', 'bankglyph-qr-payments'); ?>:</strong> <?php echo wp_kses_post(wc_price($order->get_total(), ['currency' => $order->get_currency()])); ?></p>
             <p style="margin:0 0 8px;"><strong><?php esc_html_e('Variabilni symbol', 'bankglyph-qr-payments'); ?>:</strong> <?php echo esc_html($vs); ?></p>
-            <?php if ($isSvg && $qrContent !== '') : ?>
+            <?php if ($qrSrc !== '' && $payBySquare) : ?>
+                <div style="width:180px;height:180px;"><img src="<?php echo esc_attr($qrSrc); ?>" width="180" height="180" alt="<?php esc_attr_e('Pay by square', 'bankglyph-qr-payments'); ?>" style="width:180px;height:180px;" /></div>
+                <p style="margin:8px 0 0;font-size:12px;color:#777;"><?php esc_html_e('Nascanujte QR kod (Pay by square) v bankovni aplikaci.', 'bankglyph-qr-payments'); ?></p>
+            <?php elseif ($qrSrc !== '') : ?>
+                <div style="width:180px;height:180px;"><img src="<?php echo esc_attr($qrSrc); ?>" width="180" height="180" alt="QR" style="width:180px;height:180px;" /></div>
+                <p style="margin:8px 0 0;font-size:12px;color:#777;"><?php esc_html_e('Nascanujte QR kod v bankovni aplikaci.', 'bankglyph-qr-payments'); ?></p>
+            <?php elseif ($qrContent !== '') : ?>
                 <div style="width:180px;height:180px;"><?php echo $qrContent; // phpcs:ignore WordPress.Security.EscapeOutput -- generated SVG from QR library?></div>
                 <p style="margin:8px 0 0;font-size:12px;color:#777;"><?php esc_html_e('Nascanujte QR kod v bankovni aplikaci.', 'bankglyph-qr-payments'); ?></p>
-            <?php elseif (!$isSvg && $qrDataUri !== '') : ?>
-                <div style="width:180px;height:180px;"><img src="<?php echo esc_attr($qrDataUri); ?>" width="180" height="180" alt="<?php esc_attr_e('Pay by square', 'bankglyph-qr-payments'); ?>" style="width:180px;height:180px;" /></div>
-                <p style="margin:8px 0 0;font-size:12px;color:#777;"><?php esc_html_e('Nascanujte QR kod (Pay by square) v bankovni aplikaci.', 'bankglyph-qr-payments'); ?></p>
-            <?php elseif ($isSvg && !QrRenderer::isAvailable()) : ?>
+            <?php elseif ($payload !== '' && !QrRenderer::isAvailable()) : ?>
                 <p style="margin:0;font-size:12px;color:#777;"><?php esc_html_e('Pro zobrazeni QR kodu nainstalujte QR knihovnu (composer install).', 'bankglyph-qr-payments'); ?></p>
             <?php endif; ?>
         </div>

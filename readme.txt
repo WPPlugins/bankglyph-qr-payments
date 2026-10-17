@@ -6,11 +6,11 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.2
 WC tested up to: 10.8
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Platba převodem s QR kódem v pokladně i v e-mailu. SPAYD pro ČR, Pay by square pro SK, EPC QR pro eura.
+Adds bank transfer payments with locally generated SPAYD QR codes and Slovak Pay by square support.
 
 == Description ==
 
@@ -45,7 +45,7 @@ No payment details are sent to QRGenerator.sk when the payment is routed to SPAY
 == Installation ==
 
 1. Install and activate the plugin in WordPress.
-2. Open WooCommerce > Settings > Payments > BankGlyph QR Payments.
+2. Open WooCommerce > Settings > Payments and open the bank transfer QR payment gateway.
 3. Enable the gateway and enter the main IBAN, or a Czech account number and bank code.
 4. Optionally configure currency accounts, QR routing, the recipient message, payment discount rules, shipping restrictions, and the resulting order status.
 
@@ -81,6 +81,9 @@ No. This public version is free and WordPress.org provides its updates.
 4. Payment instructions and the generated SPAYD QR code after an order is placed.
 
 == Changelog ==
+
+= 1.0.2 =
+* Fixed the QR code in order e-mails: it is now an embedded PNG image, so Gmail, Outlook and Seznam.cz webmail show it instead of an empty space.
 
 = 1.0.1 =
 * Added currency-specific accounts and optional SPAYD, Pay by square, and EPC routing.
