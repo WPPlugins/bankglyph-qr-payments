@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Shaim\BankwireQr\WcSuite\Modules\BankwireQr;
 
+use PHPMailer\PHPMailer\PHPMailer;
 use Shaim\BankwireQr\WcCore\Bank\Iban;
 use Shaim\BankwireQr\WcCore\Payment\Gateway as BaseGateway;
 use Shaim\BankwireQr\WcCore\Payment\QrRenderer;
@@ -39,6 +40,9 @@ class Gateway extends BaseGateway
     /** @var array<string,string> PNG QR kody pro e-maily tohoto requestu, klic = Content-ID */
     private static array $emailImages = [];
 
+    /** @var string[] docasne PNG soubory prave odesilaneho e-mailu */
+    private static array $emailImageFiles = [];
+
     public function __construct()
     {
         $this->id                 = 'shaim_bankwire';
@@ -59,6 +63,8 @@ class Gateway extends BaseGateway
             add_action('woocommerce_thankyou_' . $this->id, [$this, 'renderQrOnThankyou']);
             add_action('woocommerce_email_before_order_table', [$this, 'renderQrInEmail'], 20, 4);
             add_action('phpmailer_init', [self::class, 'embedEmailImages']);
+            add_action('wp_mail_succeeded', [self::class, 'deleteEmailImageFiles'], 10, 0);
+            add_action('wp_mail_failed', [self::class, 'deleteEmailImageFiles'], 10, 0);
             self::$displayHooksRegistered = true;
         }
     }
@@ -301,6 +307,9 @@ class Gateway extends BaseGateway
 
     /**
      * phpmailer_init: prilozi QR obrazky, na ktere odkazuje telo prave odesilaneho e-mailu.
+     * PNG jde do PHPMaileru jako docasny soubor, ne jako retezec: odesilace pres API (FluentSMTP)
+     * ctou kazdou prilohu jako soubor z cesty a nad binarnim retezcem spadnou. Kdyz se soubor
+     * zapsat nepodari, e-mail odejde bez obrazku a platebni udaje v nem zustanou textem.
      *
      * @param mixed $phpmailer PHPMailer\PHPMailer\PHPMailer
      *
@@ -308,15 +317,31 @@ class Gateway extends BaseGateway
      */
     public static function embedEmailImages($phpmailer): void
     {
-        if (!is_object($phpmailer) || !method_exists($phpmailer, 'addStringEmbeddedImage')) {
+        if (!$phpmailer instanceof PHPMailer) {
             return;
         }
 
         foreach (self::$emailImages as $cid => $png) {
-            if (strpos((string) $phpmailer->Body, 'cid:' . $cid) !== false) {
-                $phpmailer->addStringEmbeddedImage($png, $cid, 'qr-platba.png', 'base64', 'image/png');
+            $path = get_temp_dir() . $cid . '.png';
+            if (strpos((string) $phpmailer->Body, 'cid:' . $cid) !== false && file_put_contents($path, $png) !== false) {
+                self::$emailImageFiles[] = $path;
+                $phpmailer->addEmbeddedImage($path, $cid, 'qr-platba.png', 'base64', 'image/png');
             }
         }
+    }
+
+    /**
+     * wp_mail_succeeded, wp_mail_failed: smaze docasne PNG odeslaneho e-mailu. Dalsi e-mail tehoz
+     * requestu (zakaznik i administrator) si je v embedEmailImages() zapise znovu.
+     *
+     * @return void
+     */
+    public static function deleteEmailImageFiles(): void
+    {
+        foreach (self::$emailImageFiles as $path) {
+            wp_delete_file($path);
+        }
+        self::$emailImageFiles = [];
     }
 
     /**
