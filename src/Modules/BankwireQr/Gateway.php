@@ -535,7 +535,8 @@ class Gateway extends BaseGateway
             'beneficiary_address1' => '',
             'beneficiary_address2' => '',
             'mode'               => 'full',
-            'size'               => 180,
+            // API bere jen 64/128/256/512, jinou velikost odmitne HTTP 400; zobrazujeme 180 px, proto nejblizsi vetsi.
+            'size'               => 256,
             'transparent'        => 'false',
         ];
 
@@ -613,7 +614,8 @@ class Gateway extends BaseGateway
             <p style="margin:0 0 4px;"><strong><?php esc_html_e('Castka', 'bankglyph-qr-payments'); ?>:</strong> <?php echo wp_kses_post(wc_price($order->get_total(), ['currency' => $order->get_currency()])); ?></p>
             <p style="margin:0 0 8px;"><strong><?php esc_html_e('Variabilni symbol', 'bankglyph-qr-payments'); ?>:</strong> <?php echo esc_html($vs); ?></p>
             <?php if ($qrSrc !== '' && $payBySquare) : ?>
-                <div style="width:180px;height:180px;"><img src="<?php echo esc_attr($qrSrc); ?>" width="180" height="180" alt="<?php esc_attr_e('Pay by square', 'bankglyph-qr-payments'); ?>" style="width:180px;height:180px;" /></div>
+                <?php // Zamerne bez vysky: obrazek API ma pomer 128:150 (dole popisny pruh), ve ctverci by se zdeformoval. ?>
+                <div style="width:180px;"><img src="<?php echo esc_attr($qrSrc); ?>" width="180" alt="<?php esc_attr_e('Pay by square', 'bankglyph-qr-payments'); ?>" style="width:180px;height:auto;" /></div>
                 <p style="margin:8px 0 0;font-size:12px;color:#777;"><?php esc_html_e('Nascanujte QR kod (Pay by square) v bankovni aplikaci.', 'bankglyph-qr-payments'); ?></p>
             <?php elseif ($qrSrc !== '') : ?>
                 <div style="width:180px;height:180px;"><img src="<?php echo esc_attr($qrSrc); ?>" width="180" height="180" alt="QR" style="width:180px;height:180px;" /></div>

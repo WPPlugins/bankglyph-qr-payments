@@ -19,23 +19,42 @@
 		const allowedMethods = Array.isArray( settings.allowedMethods ) ? settings.allowedMethods : [];
 		const providerMethods = settings.providerMethods && typeof settings.providerMethods === 'object' ? settings.providerMethods : {};
 		const providerCodes = Object.keys( providerMethods );
+		// Pasma castek metod (u Comgate splatky a odlozena platba) v setinach meny. Metoda bez pasma
+		// nebo s pasmem v jine mene se nezuzuje, stejne jako na serveru.
+		const providerMethodBands = settings.providerMethodBands && typeof settings.providerMethodBands === 'object' ? settings.providerMethodBands : {};
 		const fieldName = 'shaim_provider_method_' + config.name;
 
+		function offeredCodes( billing ) {
+			const total = billing && billing.cartTotal ? Number( billing.cartTotal.value ) : NaN;
+			const minorUnit = billing && billing.currency ? Number( billing.currency.minorUnit ) : NaN;
+			const currency = billing && billing.currency ? String( billing.currency.code || '' ).toUpperCase() : '';
+			if ( ! isFinite( total ) || ! isFinite( minorUnit ) || currency === '' ) {
+				return providerCodes;
+			}
+			const cents = Math.round( total * Math.pow( 10, 2 - minorUnit ) );
+
+			return providerCodes.filter( function ( code ) {
+				const band = providerMethodBands[ code ];
+				if ( ! band || band.currency !== currency ) {
+					return true;
+				}
+				return ( band.min === null || cents >= band.min ) && cents <= band.max;
+			} );
+		}
+
 		const Description = function ( props ) {
-			const state = wp.element.useState( providerCodes.length > 0 ? providerCodes[ 0 ] : '' );
-			const selectedMethod = state[ 0 ];
+			const codes = offeredCodes( props && props.billing );
+			const state = wp.element.useState( codes.length > 0 ? codes[ 0 ] : '' );
+			// Metoda, kterou zmena kosiku vyradila z pasma, se nahradi prvni nabizenou.
+			const selectedMethod = codes.indexOf( state[ 0 ] ) !== -1 ? state[ 0 ] : ( codes.length > 0 ? codes[ 0 ] : '' );
 			const setSelectedMethod = state[ 1 ];
 			wp.element.useEffect( function () {
 				if ( providerCodes.length === 0 || ! props || ! props.eventRegistration || ! props.eventRegistration.onPaymentSetup ) {
 					return undefined;
 				}
 				return props.eventRegistration.onPaymentSetup( function () {
-					if ( providerCodes.indexOf( selectedMethod ) === -1 ) {
-						return {
-							type: props.emitResponse.responseTypes.ERROR,
-							message: 'Vyberte platnou platebni metodu.'
-						};
-					}
+					// Prazdny vyber po zuzeni se posila taky: server pak zalozi platbu s method=ALL,
+					// a kdyz mu pro jeho castku nejaka metoda vyjde, vyber odmitne.
 					const paymentMethodData = {};
 					paymentMethodData[ fieldName ] = selectedMethod;
 					return {
@@ -46,14 +65,14 @@
 			}, [selectedMethod, props] );
 
 			const children = [createElement( 'div', { key: 'description' }, decodeEntities( settings.description || '' ) )];
-			if ( providerCodes.length > 0 ) {
+			if ( codes.length > 0 ) {
 				children.push( createElement( 'select', {
 					key: 'method',
 					value: selectedMethod,
 					onChange: function ( event ) { setSelectedMethod( event.target.value ); },
 					'aria-label': 'Platebni metoda',
 					required: true
-				}, providerCodes.map( function ( code ) {
+				}, codes.map( function ( code ) {
 					return createElement( 'option', { key: code, value: code }, decodeEntities( providerMethods[ code ] ) );
 				} ) ) );
 			}

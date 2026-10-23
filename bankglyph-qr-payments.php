@@ -4,7 +4,7 @@
  * Plugin Name:       QR platba bankovním převodem pro WooCommerce (SPAYD a Pay by square)
  * Plugin URI:        https://woomoduly.cz/produkt/bankovni-prevod-qr-platba/
  * Description:       Adds bank transfer payments with locally generated SPAYD QR codes and Slovak Pay by square support.
- * Version:           1.0.3
+ * Version:           1.0.4
  * Author:            WooModuly.cz
  * Author URI:        https://woomoduly.cz/
  * License:           GPL-2.0-or-later
@@ -53,11 +53,10 @@ unset($shaimPublicConflict);
 
 // Per-plugin konstanty (unikatni prefix) - zrcadlo hub konstant, aby 2 solo
 // pluginy vedle sebe nesdilely cesty/URL (sdilene jmeno vyhraje prvni nactene).
-define('SHAIM_BANKWIRE_VERSION', '1.0.3');
+define('SHAIM_BANKWIRE_VERSION', '1.0.4');
 define('SHAIM_BANKWIRE_FILE', __FILE__);
 define('SHAIM_BANKWIRE_DIR', plugin_dir_path(__FILE__));
 define('SHAIM_BANKWIRE_URL', plugin_dir_url(__FILE__));
-
 
 // Mini PSR-4 autoloader. Namespace je per-plugin (Shaim\BankwireQr\...) - kazdy
 // solo plugin tak ma VLASTNI kopii jadra i vendoru pod vlastnim jmenem, takze

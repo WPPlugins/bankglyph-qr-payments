@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.2
 WC tested up to: 10.8
-Stable tag: 1.0.3
+Stable tag: 1.0.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -81,6 +81,9 @@ No. This public version is free and WordPress.org provides its updates.
 4. Payment instructions and the generated SPAYD QR code after an order is placed.
 
 == Changelog ==
+
+= 1.0.4 =
+* Fixed the Slovak Pay by square QR code for SK bank accounts: the QR service rejected the requested image size, so the thank-you page and order e-mails showed no QR code.
 
 = 1.0.3 =
 * Fixed order e-mails with the QR code on stores that send mail through FluentSMTP API connections (Brevo, Amazon SES, Mailgun, SendGrid, Postmark and others): in 1.0.2 such an e-mail was not sent and the checkout ended with an error.
