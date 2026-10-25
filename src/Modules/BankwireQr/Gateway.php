@@ -46,8 +46,8 @@ class Gateway extends BaseGateway
     public function __construct()
     {
         $this->id                 = 'shaim_bankwire';
-        $this->method_title       = __('Shaim - Bankovni prevod + QR', 'bankglyph-qr-payments');
-        $this->method_description = __('Platba prevodem se zobrazenim QR platby (CZ QR Platba / SK Pay by square).', 'bankglyph-qr-payments');
+        $this->method_title       = __('Shaim - Bank transfer + QR', 'bankglyph-qr-payments');
+        $this->method_description = __('Payment by bank transfer with QR payment display (CZ QR Platba / SK Pay by square).', 'bankglyph-qr-payments');
         $this->has_fields         = false;
         $this->supports           = ['products'];
 
@@ -82,123 +82,123 @@ class Gateway extends BaseGateway
             try {
                 $czHint = sprintf(
                     /* translators: %s = vypocteny IBAN */
-                    __('Z tohoto uctu se sestavi IBAN: %s', 'bankglyph-qr-payments'),
+                    __('This account builds the IBAN: %s', 'bankglyph-qr-payments'),
                     Iban::format(Iban::fromCzechAccount($account, $bank))
                 );
             } catch (Throwable $e) {
-                $czHint = __('Cislo uctu nebo kod banky neni platne - IBAN nelze sestavit.', 'bankglyph-qr-payments');
+                $czHint = __('Account number or bank code is not valid - IBAN cannot be built.', 'bankglyph-qr-payments');
             }
         }
 
         $this->form_fields = [
             'enabled' => [
-                'title'   => __('Zapnuto', 'bankglyph-qr-payments'),
+                'title'   => __('Enabled', 'bankglyph-qr-payments'),
                 'type'    => 'checkbox',
-                'label'   => __('Povolit platbu prevodem s QR kodem', 'bankglyph-qr-payments'),
+                'label'   => __('Enable bank transfer with QR code', 'bankglyph-qr-payments'),
                 'default' => 'no',
             ],
             'title' => [
-                'title'   => __('Nazev v pokladne', 'bankglyph-qr-payments'),
+                'title'   => __('Title in checkout', 'bankglyph-qr-payments'),
                 'type'    => 'text',
-                'default' => __('Bankovni prevod (QR platba)', 'bankglyph-qr-payments'),
+                'default' => __('Bank transfer (QR payment)', 'bankglyph-qr-payments'),
             ],
             'description' => [
-                'title'   => __('Popis v pokladne', 'bankglyph-qr-payments'),
+                'title'   => __('Description in checkout', 'bankglyph-qr-payments'),
                 'type'    => 'textarea',
-                'default' => __('Zaplatte prevodem nebo nascanovanim QR kodu. Udaje najdete po dokonceni objednavky a v e-mailu.', 'bankglyph-qr-payments'),
+                'default' => __('Pay by bank transfer or by scanning the QR code. You will find the payment details after placing the order and in the e-mail.', 'bankglyph-qr-payments'),
             ],
             'iban' => [
                 'title'       => __('IBAN', 'bankglyph-qr-payments'),
                 'type'        => 'text',
                 'placeholder' => 'CZ65 0800 0000 1920 0014 5399',
                 'desc_tip'    => false,
-                'description' => __('Hlavni ucet pro CZK. Nechate-li prazdne, IBAN se sestavi z cisla uctu a kodu banky nize.', 'bankglyph-qr-payments'),
+                'description' => __('Main account for CZK. If left empty, the IBAN is built from the account number and bank code below.', 'bankglyph-qr-payments'),
             ],
             'cz_account' => [
-                'title'       => __('Cislo uctu (CZ)', 'bankglyph-qr-payments'),
+                'title'       => __('Account number (CZ)', 'bankglyph-qr-payments'),
                 'type'        => 'text',
                 'placeholder' => '19-2000145399',
                 'desc_tip'    => true,
-                'description' => __('Pouzije se, jen kdyz je pole IBAN vyse prazdne. Zadejte spolu s kodem banky.', 'bankglyph-qr-payments'),
+                'description' => __('Used only when the IBAN field above is empty. Enter together with the bank code.', 'bankglyph-qr-payments'),
             ],
             'cz_bank' => [
-                'title'       => __('Kod banky (CZ)', 'bankglyph-qr-payments'),
+                'title'       => __('Bank code (CZ)', 'bankglyph-qr-payments'),
                 'type'        => 'text',
                 'placeholder' => '0800',
                 'desc_tip'    => false,
                 'description' => $czHint,
             ],
             'bic' => [
-                'title'   => __('BIC / SWIFT (volitelne)', 'bankglyph-qr-payments'),
+                'title'   => __('BIC / SWIFT (optional)', 'bankglyph-qr-payments'),
                 'type'    => 'text',
                 'default' => '',
             ],
             'eur_iban' => [
-                'title'       => __('IBAN pro cizi menu (napr. EUR / SK)', 'bankglyph-qr-payments'),
+                'title'       => __('IBAN for foreign currency (e.g. EUR / SK)', 'bankglyph-qr-payments'),
                 'type'        => 'text',
                 'placeholder' => 'SK00 0000 0000 0000 0000 0000',
                 'desc_tip'    => true,
-                'description' => __('Pouzije se pro QR/platebni udaje, kdyz objednavka neni v CZK. SK IBAN = automaticky Pay by square QR. Prazdne = pouzije se hlavni ucet.', 'bankglyph-qr-payments'),
+                'description' => __('Used for QR/payment details when the order is not in CZK. SK IBAN = automatic Pay by square QR. Empty = main account is used.', 'bankglyph-qr-payments'),
             ],
             'eur_bic' => [
-                'title'       => __('BIC / SWIFT pro cizi menu (volitelne)', 'bankglyph-qr-payments'),
+                'title'       => __('BIC / SWIFT for foreign currency (optional)', 'bankglyph-qr-payments'),
                 'type'        => 'text',
                 'default'     => '',
                 'desc_tip'    => true,
-                'description' => __('Pouzije se jen pri cizi mene spolu s IBAN pro cizi menu.', 'bankglyph-qr-payments'),
+                'description' => __('Used only for foreign currency together with the foreign-currency IBAN.', 'bankglyph-qr-payments'),
             ],
             'currency_accounts' => [
-                'title'       => __('Ucty podle meny', 'bankglyph-qr-payments'),
+                'title'       => __('Accounts by currency', 'bankglyph-qr-payments'),
                 'type'        => 'textarea',
                 'default'     => '',
-                'description' => __('Volitelne, jeden radek MENA|IBAN|BIC. Prazdne zachova dosavadni CZK/EUR nastaveni.', 'bankglyph-qr-payments'),
+                'description' => __('Optional, one line CURRENCY|IBAN|BIC. Empty will retain the current CZK/EUR settings.', 'bankglyph-qr-payments'),
             ],
             'creditor_name' => [
-                'title'       => __('Nazev prijemce pro EPC QR', 'bankglyph-qr-payments'),
+                'title'       => __('Recipient name for EPC QR', 'bankglyph-qr-payments'),
                 'type'        => 'text',
                 'default'     => '',
-                'description' => __('Povinne jen pro evropsky EPC QR.', 'bankglyph-qr-payments'),
+                'description' => __('Mandatory only for European EPC QR.', 'bankglyph-qr-payments'),
             ],
             'qr_country_routing' => [
-                'title'   => __('QR podle zeme zakaznika', 'bankglyph-qr-payments'),
+                'title'   => __('QR by customer\'s country', 'bankglyph-qr-payments'),
                 'type'    => 'checkbox',
-                'label'   => __('CZ = SPAYD, SK = Pay by square, ostatni zeme = EPC pri EUR', 'bankglyph-qr-payments'),
+                'label'   => __('CZ = SPAYD, SK = Pay by square, other countries = EPC for EUR', 'bankglyph-qr-payments'),
                 'default' => 'no',
             ],
             'vs_source' => [
-                'title'   => __('Variabilni symbol', 'bankglyph-qr-payments'),
+                'title'   => __('Variable symbol', 'bankglyph-qr-payments'),
                 'type'    => 'select',
                 'options' => [
-                    'order_number' => __('Cislo objednavky', 'bankglyph-qr-payments'),
-                    'order_id'     => __('ID objednavky', 'bankglyph-qr-payments'),
+                    'order_number' => __('Order number', 'bankglyph-qr-payments'),
+                    'order_id'     => __('Order ID', 'bankglyph-qr-payments'),
                 ],
                 'default' => 'order_number',
             ],
             'message' => [
-                'title'       => __('Zprava pro prijemce', 'bankglyph-qr-payments'),
+                'title'       => __('Message to recipient', 'bankglyph-qr-payments'),
                 'type'        => 'text',
-                'default'     => __('Objednavka {order_number}', 'bankglyph-qr-payments'),
+                'default'     => __('Order {order_number}', 'bankglyph-qr-payments'),
                 'desc_tip'    => true,
-                'description' => __('{order_number} se nahradi cislem objednavky.', 'bankglyph-qr-payments'),
+                'description' => __('{order_number} will be replaced with the order number.', 'bankglyph-qr-payments'),
             ],
             'discount_fixed' => [
-                'title'       => __('Sleva za platbu prevodem - pevna castka', 'bankglyph-qr-payments'),
+                'title'       => __('Bank transfer discount - fixed amount', 'bankglyph-qr-payments'),
                 'type'        => 'text',
                 'default'     => '0',
                 'desc_tip'    => true,
-                'description' => __('Slevy jsou zaporne, zadejte cislo bez minusu (napr. 20). Pouzije se jako sleva = zaporny priplatek. 0 = zadna.', 'bankglyph-qr-payments'),
+                'description' => __('Discounts are negative - enter the number without a minus sign (e.g. 20). Applied as a discount = negative surcharge. 0 = none.', 'bankglyph-qr-payments'),
             ],
             'discount_percent' => [
-                'title'       => __('Sleva za platbu prevodem - procenta', 'bankglyph-qr-payments'),
+                'title'       => __('Bank transfer discount - percentage', 'bankglyph-qr-payments'),
                 'type'        => 'text',
                 'default'     => '0',
                 'desc_tip'    => true,
-                'description' => __('Procenta z mezisouctu kosiku (bez dopravy). 0 = zadna. Kombinuje se s pevnou castkou.', 'bankglyph-qr-payments'),
+                'description' => __('Percentage of cart subtotal (excluding shipping). 0 = none. Combined with fixed amount.', 'bankglyph-qr-payments'),
             ],
-            'discount_min_total' => ['title' => __('Minimalni hodnota objednavky pro slevu', 'bankglyph-qr-payments'), 'type' => 'text', 'default' => '0'],
-            'discount_max_amount' => ['title' => __('Maximalni vyska slevy', 'bankglyph-qr-payments'), 'type' => 'text', 'default' => '0'],
-            'discount_excluded_roles' => ['title' => __('Role bez slevy', 'bankglyph-qr-payments'), 'type' => 'textarea', 'default' => '', 'description' => __('Jeden slug role na radek.', 'bankglyph-qr-payments')],
-            'order_status' => ['title' => __('Stav objednavky po zvoleni platby', 'bankglyph-qr-payments'), 'type' => 'select', 'options' => $this->orderStatusOptions(), 'default' => 'on-hold'],
+            'discount_min_total' => ['title' => __('Minimum order value for discount', 'bankglyph-qr-payments'), 'type' => 'text', 'default' => '0'],
+            'discount_max_amount' => ['title' => __('Maximum discount amount', 'bankglyph-qr-payments'), 'type' => 'text', 'default' => '0'],
+            'discount_excluded_roles' => ['title' => __('Roles without a discount', 'bankglyph-qr-payments'), 'type' => 'textarea', 'default' => '', 'description' => __('One slug per line.', 'bankglyph-qr-payments')],
+            'order_status' => ['title' => __('Order status after selecting payment', 'bankglyph-qr-payments'), 'type' => 'select', 'options' => $this->orderStatusOptions(), 'default' => 'on-hold'],
         ];
 
         $this->form_fields = $this->parityFields($this->form_fields, false);
@@ -265,7 +265,7 @@ class Gateway extends BaseGateway
         $order->update_meta_data('_shaim_bankwire_variable_symbol', $this->variableSymbol($order));
         $order->save();
 
-        return $this->completeOffline($order, $this->targetOrderStatus(), __('Ceka na platbu prevodem.', 'bankglyph-qr-payments'));
+        return $this->completeOffline($order, $this->targetOrderStatus(), __('Awaiting bank transfer payment.', 'bankglyph-qr-payments'));
     }
 
     /**
@@ -606,25 +606,25 @@ class Gateway extends BaseGateway
         ob_start();
         ?>
         <div class="shaim-qr-payment" style="margin:16px 0;padding:16px;border:1px solid #e0e0e0;border-radius:8px;max-width:420px;">
-            <h3 style="margin:0 0 8px;"><?php esc_html_e('Platebni udaje', 'bankglyph-qr-payments'); ?></h3>
+            <h3 style="margin:0 0 8px;"><?php esc_html_e('Payment details', 'bankglyph-qr-payments'); ?></h3>
             <p style="margin:0 0 4px;"><strong>IBAN:</strong> <?php echo esc_html(Iban::format($iban)); ?></p>
             <?php if ($bic !== '') : ?>
                 <p style="margin:0 0 4px;"><strong>BIC/SWIFT:</strong> <?php echo esc_html($bic); ?></p>
             <?php endif; ?>
-            <p style="margin:0 0 4px;"><strong><?php esc_html_e('Castka', 'bankglyph-qr-payments'); ?>:</strong> <?php echo wp_kses_post(wc_price($order->get_total(), ['currency' => $order->get_currency()])); ?></p>
-            <p style="margin:0 0 8px;"><strong><?php esc_html_e('Variabilni symbol', 'bankglyph-qr-payments'); ?>:</strong> <?php echo esc_html($vs); ?></p>
+            <p style="margin:0 0 4px;"><strong><?php esc_html_e('Amount', 'bankglyph-qr-payments'); ?>:</strong> <?php echo wp_kses_post(wc_price($order->get_total(), ['currency' => $order->get_currency()])); ?></p>
+            <p style="margin:0 0 8px;"><strong><?php esc_html_e('Variable symbol', 'bankglyph-qr-payments'); ?>:</strong> <?php echo esc_html($vs); ?></p>
             <?php if ($qrSrc !== '' && $payBySquare) : ?>
                 <?php // Zamerne bez vysky: obrazek API ma pomer 128:150 (dole popisny pruh), ve ctverci by se zdeformoval. ?>
                 <div style="width:180px;"><img src="<?php echo esc_attr($qrSrc); ?>" width="180" alt="<?php esc_attr_e('Pay by square', 'bankglyph-qr-payments'); ?>" style="width:180px;height:auto;" /></div>
-                <p style="margin:8px 0 0;font-size:12px;color:#777;"><?php esc_html_e('Nascanujte QR kod (Pay by square) v bankovni aplikaci.', 'bankglyph-qr-payments'); ?></p>
+                <p style="margin:8px 0 0;font-size:12px;color:#777;"><?php esc_html_e('Scan the QR code (Pay by square) in your banking app.', 'bankglyph-qr-payments'); ?></p>
             <?php elseif ($qrSrc !== '') : ?>
                 <div style="width:180px;height:180px;"><img src="<?php echo esc_attr($qrSrc); ?>" width="180" height="180" alt="QR" style="width:180px;height:180px;" /></div>
-                <p style="margin:8px 0 0;font-size:12px;color:#777;"><?php esc_html_e('Nascanujte QR kod v bankovni aplikaci.', 'bankglyph-qr-payments'); ?></p>
+                <p style="margin:8px 0 0;font-size:12px;color:#777;"><?php esc_html_e('Scan the QR code in your banking app.', 'bankglyph-qr-payments'); ?></p>
             <?php elseif ($qrContent !== '') : ?>
                 <div style="width:180px;height:180px;"><?php echo $qrContent; // phpcs:ignore WordPress.Security.EscapeOutput -- generated SVG from QR library?></div>
-                <p style="margin:8px 0 0;font-size:12px;color:#777;"><?php esc_html_e('Nascanujte QR kod v bankovni aplikaci.', 'bankglyph-qr-payments'); ?></p>
+                <p style="margin:8px 0 0;font-size:12px;color:#777;"><?php esc_html_e('Scan the QR code in your banking app.', 'bankglyph-qr-payments'); ?></p>
             <?php elseif ($payload !== '' && !QrRenderer::isAvailable()) : ?>
-                <p style="margin:0;font-size:12px;color:#777;"><?php esc_html_e('Pro zobrazeni QR kodu nainstalujte QR knihovnu (composer install).', 'bankglyph-qr-payments'); ?></p>
+                <p style="margin:0;font-size:12px;color:#777;"><?php esc_html_e('To display the QR code, install the QR library (composer install).', 'bankglyph-qr-payments'); ?></p>
             <?php endif; ?>
         </div>
         <?php
@@ -695,7 +695,7 @@ class Gateway extends BaseGateway
     /** @return array<string,string> */
     private function orderStatusOptions(): array
     {
-        $statuses = function_exists('wc_get_order_statuses') ? (array) wc_get_order_statuses() : ['wc-on-hold' => __('Ceka na platbu', 'bankglyph-qr-payments')];
+        $statuses = function_exists('wc_get_order_statuses') ? (array) wc_get_order_statuses() : ['wc-on-hold' => __('Waiting for payment', 'bankglyph-qr-payments')];
         $result = [];
         foreach ($statuses as $status => $label) {
             $result[preg_replace('/^wc-/', '', (string) $status)] = (string) $label;

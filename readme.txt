@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.2
 WC tested up to: 10.8
-Stable tag: 1.0.4
+Stable tag: 1.0.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -82,6 +82,10 @@ No. This public version is free and WordPress.org provides its updates.
 
 == Changelog ==
 
+= 1.0.5 =
+* Switched the source strings to English; Czech and Slovak are regular translations now.
+* Added a link to rate the plugin on WordPress.org to the settings page.
+
 = 1.0.4 =
 * Fixed the Slovak Pay by square QR code for SK bank accounts: the QR service rejected the requested image size, so the thank-you page and order e-mails showed no QR code.
 
@@ -97,3 +101,4 @@ No. This public version is free and WordPress.org provides its updates.
 
 = 1.0.0 =
 * Initial public release as a standalone free plugin.
+

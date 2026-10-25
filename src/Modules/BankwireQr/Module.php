@@ -28,12 +28,12 @@ final class Module extends CoreModule
 
     public function name(): string
     {
-        return __('Bankovni prevod + QR platba', 'bankglyph-qr-payments');
+        return __('Bank transfer + QR payment', 'bankglyph-qr-payments');
     }
 
     public function description(): string
     {
-        return __('Platba prevodem se scannovatelnym QR kodem (CZ QR Platba / SK Pay by square).', 'bankglyph-qr-payments');
+        return __('Payment by bank transfer with a scannable QR code (CZ QR Platba / SK Pay by square).', 'bankglyph-qr-payments');
     }
 
     public function group(): string
@@ -57,11 +57,11 @@ final class Module extends CoreModule
     public function usage(): array
     {
         return [
-            __('Prida do pokladny platbu bankovnim prevodem a k ni QR kod, podle ktereho zakaznik zaplati z mobilni banky bez prepisovani cisla uctu.', 'bankglyph-qr-payments'),
-            __('Vlastni stranku nastaveni modul nema - vse najdete ve WooCommerce - Nastaveni - Platby - Bankovni prevod (QR platba), kde platbu take musite zapnout (vychozi je vypnuta).', 'bankglyph-qr-payments'),
-            __('Aby se QR kod vykreslil, vyplnte IBAN, nebo cislo uctu a kod banky; bez nich se platba nabidne, ale kod chybi.', 'bankglyph-qr-payments'),
-            __('Zakaznik QR kod uvidi na dekovaci strance po objednavce a v e-mailu s objednavkou.', 'bankglyph-qr-payments'),
-            __('Slevu za platbu prevodem zapnete zadanim pevne castky nebo procent - v kosiku se prepocita hned po vyberu teto platby.', 'bankglyph-qr-payments'),
+            __('It adds bank transfer payment to checkout with a QR code that the customer can use to pay from a mobile banking app without retyping the account number.', 'bankglyph-qr-payments'),
+            __('The module has no settings page of its own - everything is under WooCommerce - Settings - Payments - Bank transfer (QR payment), where you must also enable the payment method (it is disabled by default).', 'bankglyph-qr-payments'),
+            __('For the QR code to be generated, enter an IBAN, or an account number and bank code; without them, the payment method is offered but the code is missing.', 'bankglyph-qr-payments'),
+            __('The customer sees the QR code on the order confirmation page and in the order e-mail.', 'bankglyph-qr-payments'),
+            __('Enable a bank transfer discount by entering a fixed amount or percentage - it is recalculated in the cart as soon as this payment method is selected.', 'bankglyph-qr-payments'),
         ];
     }
 
@@ -84,7 +84,7 @@ final class Module extends CoreModule
         SurchargeFee::register(
             'shaim_bankwire',
             static function (): string {
-                return __('Sleva za platbu prevodem', 'bankglyph-qr-payments');
+                return __('Bank transfer discount', 'bankglyph-qr-payments');
             },
             static function ($cart): float {
                 return (new Gateway())->calculateDiscount($cart);

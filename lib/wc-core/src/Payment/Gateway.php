@@ -27,22 +27,22 @@ abstract class Gateway extends WC_Payment_Gateway
     protected function parityFields(array $fields, bool $providerMethods = true): array
     {
         $fields['allowed_shipping_methods'] = [
-            'title'       => __('Povolene zpusoby dopravy', 'bankglyph-qr-payments'),
+            'title'       => __('Allowed shipping methods', 'bankglyph-qr-payments'),
             'type'        => 'textarea',
-            'description' => __('Volitelne, jeden Woo method_id nebo method_id:instance_id na radek. Prazdne = bez omezeni.', 'bankglyph-qr-payments'),
+            'description' => __('Optional, one Woo method_id or method_id:instance_id per line. Empty = no restrictions.', 'bankglyph-qr-payments'),
             'default'     => '',
         ];
         $fields['test_ip_allowlist'] = [
-            'title'       => __('Povolene IP v testovacim rezimu', 'bankglyph-qr-payments'),
+            'title'       => __('Allowed IP addresses in test mode', 'bankglyph-qr-payments'),
             'type'        => 'textarea',
-            'description' => __('Volitelne, jedna platna IPv4 nebo IPv6 adresa na radek. Prazdne zachova dosavadni dostupnost.', 'bankglyph-qr-payments'),
+            'description' => __('Optional, one valid IPv4 or IPv6 address per line. Empty will retain the current availability.', 'bankglyph-qr-payments'),
             'default'     => '',
         ];
         if ($providerMethods) {
             $fields['provider_methods'] = [
-                'title'       => __('Platebni metody providera', 'bankglyph-qr-payments'),
+                'title'       => __('Provider payment methods', 'bankglyph-qr-payments'),
                 'type'        => 'textarea',
-                'description' => __('Volitelne, jeden radek ve tvaru kod|nazev. Poradi radku urcuje poradi v pokladne; prazdne ponecha vyber na providerovi.', 'bankglyph-qr-payments'),
+                'description' => __('Optional, one line in the format code|name. Line order determines the order at checkout; leave empty to let the provider handle the selection.', 'bankglyph-qr-payments'),
                 'default'     => '',
             ];
         }
@@ -54,11 +54,11 @@ abstract class Gateway extends WC_Payment_Gateway
     protected function variableSymbolField(): array
     {
         return [
-            'title'       => __('Variabilni symbol', 'bankglyph-qr-payments'),
+            'title'       => __('Variable symbol', 'bankglyph-qr-payments'),
             'type'        => 'select',
             'options'     => [
-                'reference' => __('Cislo objednavky', 'bankglyph-qr-payments'),
-                'id_order'  => __('ID objednavky', 'bankglyph-qr-payments'),
+                'reference' => __('Order number', 'bankglyph-qr-payments'),
+                'id_order'  => __('Order ID', 'bankglyph-qr-payments'),
             ],
             'default'     => 'reference',
         ];
@@ -257,7 +257,7 @@ abstract class Gateway extends WC_Payment_Gateway
             $selected = (string) array_key_first($methods);
         }
         if (!array_key_exists($selected, $methods)) {
-            wc_add_notice(__('Vyberte platnou platebni metodu.', 'bankglyph-qr-payments'), 'error');
+            wc_add_notice(__('Select a valid payment method.', 'bankglyph-qr-payments'), 'error');
 
             return false;
         }

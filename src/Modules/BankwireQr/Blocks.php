@@ -54,7 +54,7 @@ final class Blocks extends BlocksSupport
     public function get_payment_method_data(): array
     {
         return array_merge([
-            'title'       => $this->settings['title'] ?? __('Bankovni prevod (QR platba)', 'bankglyph-qr-payments'),
+            'title'       => $this->settings['title'] ?? __('Bank transfer (QR payment)', 'bankglyph-qr-payments'),
             'description' => $this->settings['description'] ?? '',
             'supports'    => ['products'],
         ], $this->parityData($this->settings));

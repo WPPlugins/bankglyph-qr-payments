@@ -24,6 +24,19 @@ use Shaim\BankwireQr\WcCore\Module;
  */
 final class UsageBlock
 {
+    /** Odkaz na hodnoceni pluginu; nastavuje ho jen PublicRuntime oficialniho buildu z WordPress.org. */
+    private static string $reviewUrl = '';
+
+    /**
+     * @param string $url Prazdne = bez odkazu (solo, hub a kompatibilni build na nasich webech).
+     *
+     * @return void
+     */
+    public static function setReviewUrl(string $url): void
+    {
+        self::$reviewUrl = $url;
+    }
+
     /**
      * Blok nad formularem nastaveni. Zamerne neni notice - notice WordPress
      * vytahuje hned pod nadpis a nechceme, aby trvaly navod odsouval nahoru
@@ -68,6 +81,12 @@ final class UsageBlock
                 echo '<li>' . esc_html($line) . '</li>';
             }
             echo '</ul>';
+        }
+
+        if (self::$reviewUrl !== '') {
+            echo '<p style="margin:1em 0 0">' . esc_html__('Does this plugin help you?', 'bankglyph-qr-payments')
+                . ' <a href="' . esc_url(self::$reviewUrl) . '" target="_blank" rel="noopener noreferrer">'
+                . esc_html__('Rate it on WordPress.org', 'bankglyph-qr-payments') . '</a></p>';
         }
 
         echo '</div>';

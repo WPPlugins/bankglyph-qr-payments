@@ -53,8 +53,8 @@ final class PublicRuntime
                 add_action('woocommerce_init', [$module, 'boot']);
             }
 
-            add_action('admin_menu', static function () use ($module) {
-                self::registerAdmin($module);
+            add_action('admin_menu', static function () use ($module, $pluginFile) {
+                self::registerAdmin($module, $pluginFile);
             });
 
             add_filter('plugin_action_links_' . plugin_basename($pluginFile), static function ($links) use ($module) {
@@ -123,8 +123,27 @@ final class PublicRuntime
         return $links;
     }
 
-    private static function registerAdmin(Module $module): void
+    /**
+     * Adresa formulare hodnoceni na WordPress.org. Kompatibilni build na nasich webech
+     * nese historicky adresar shaim-* a vlastni stranku na WordPress.org nema.
+     *
+     * @param string $slug
+     *
+     * @return string
+     */
+    public static function reviewUrl(string $slug): string
     {
+        if ($slug === '' || $slug === '.' || strncmp($slug, 'shaim-', 6) === 0) {
+            return '';
+        }
+
+        return 'https://wordpress.org/support/plugin/' . rawurlencode($slug) . '/reviews/#new-post';
+    }
+
+    private static function registerAdmin(Module $module, string $pluginFile): void
+    {
+        Admin\UsageBlock::setReviewUrl(self::reviewUrl(dirname(plugin_basename($pluginFile))));
+
         $page = $module->settingsPage();
         if ($page !== null) {
             $module->registerSettingsNotices();
