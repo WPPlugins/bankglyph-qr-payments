@@ -16,6 +16,11 @@ final class SurchargeFee
 
     private static string $storeApiNamespace = '';
 
+    private static bool $untaxedHooked = false;
+
+    /** @var array<string,true> nazvy nezdanitelnych poplatku, ktere pridal tento pozadavek */
+    private static array $untaxed = [];
+
     /**
      * @param string|callable $label      popisek polozky v souhrnu kosiku. Platebni moduly
      *                                    bootuji uz na plugins_loaded (aby brana stihla naskocit
@@ -29,19 +34,22 @@ final class SurchargeFee
      *                                    true = WC k polozce dopocita DPH, false = polozka bez DPH
      *                                    (napr. zaokrouhleni - aby total spadl na cele Kc / krok EUR).
      * @param bool     $amountIncludesTax castka z $amount je VCETNE DPH (jen kdyz $taxable).
-     *                                    Parita s PS: nakonfigurovany poplatek dobirky/hotovosti je
-     *                                    cena vc. DPH, kdezto WC bere castku ve add_fee jako zaklad
-     *                                    bez DPH. Pri true tedy zaklad dopocitame zpet z hrube castky
-     *                                    (viz netFromGross), aby vysledny gross poplatek = nastavena
-     *                                    hodnota. Vychozi false = zachovani BC (castka = zaklad).
+     *                                    Parita s PS: nakonfigurovany poplatek dobirky/hotovosti a
+     *                                    sleva za prevod jsou ceny vc. DPH, kdezto WC bere castku ve
+     *                                    add_fee jako zaklad bez DPH. Pri true tedy zaklad dopocitame
+     *                                    zpet z hrube castky (viz netFromGross), aby vysledny gross
+     *                                    poplatek = nastavena hodnota. Vychozi false = castka = zaklad.
+     * @param callable|null $taxClass     fn(\WC_Cart $cart): ?string, trida DPH polozky (4. parametr
+     *                                    add_fee); null misto callable = standardni trida, callable
+     *                                    vracejici null = polozka bez DPH (viz shippingTaxClass).
      */
-    public static function register(string $gatewayId, $label, callable $amount, bool $taxable = true, bool $amountIncludesTax = false): void
+    public static function register(string $gatewayId, $label, callable $amount, bool $taxable = true, bool $amountIncludesTax = false, ?callable $taxClass = null): void
     {
         if (self::$storeApiNamespace === '') {
             self::$storeApiNamespace = 'shaim-surcharge-' . $gatewayId;
         }
 
-        add_action('woocommerce_cart_calculate_fees', static function ($cart) use ($gatewayId, $label, $amount, $taxable, $amountIncludesTax): void {
+        add_action('woocommerce_cart_calculate_fees', static function ($cart) use ($gatewayId, $label, $amount, $taxable, $amountIncludesTax, $taxClass): void {
             if (!($cart instanceof \WC_Cart) || !function_exists('WC') || WC()->session === null) {
                 return;
             }
@@ -55,17 +63,35 @@ final class SurchargeFee
                 return;
             }
 
+            $class = $taxClass !== null ? call_user_func($taxClass, $cart) : '';
+            // 2026-10-24 - trida null = poplatek patri k doprave, kterou WC nezdani (kosik bez polozky se zdanitelnou
+            // dopravou), takze je bez DPH jako doprava (RCK-PAY-20)
+            $feeTaxable = $taxable && $class !== null;
             // Tax-inclusive polozka (PS semantika): nastavenych napr. 30 Kc = 30 Kc
             // vc. DPH. WC ale castku ve add_fee bere jako zaklad a DPH pricita navrch,
-            // takze zaklad dopocitame zpet (gross -> net) sazbou WC_Tax, aby zaklad +
-            // DPH == puvodni hruba castka. Standardni trida DPH ('' = stejna jako
-            // vychozi 4. param add_fee, takze round-trip vychazi).
-            if ($taxable && $amountIncludesTax) {
-                $fee = self::netFromGross($fee);
+            // takze zaklad dopocitame zpet (gross -> net) stejnou sazbou, jakou WC
+            // polozku zdani, aby zaklad + DPH == puvodni hruba castka.
+            if ($feeTaxable && $amountIncludesTax) {
+                $fee = self::netFromGross($fee, $cart, (string) $class);
             }
 
-            $cart->add_fee(is_callable($label) ? (string) $label() : (string) $label, $fee, $taxable);
+            $name = is_callable($label) ? (string) $label() : (string) $label;
+            if (!$feeTaxable) {
+                self::$untaxed[$name] = true;
+            }
+            $cart->add_fee($name, $fee, $feeTaxable, (string) $class);
         });
+
+        // 2026-10-24 - WC_Cart_Totals rozdeli DPH kazdeho zaporneho poplatku mezi polozky kosiku i tehdy, kdyz je
+        // poplatek nezdanitelny (get_fees_from_cart, WC 10.8.1). Zaporne zaokrouhleni by tak dostalo DPH a celkova
+        // castka by na cele Kc nebo krok EUR nepadla (PAY-C-03); nase nezdanitelne poplatky proto DPH nemaji.
+        if (!$taxable && !self::$untaxedHooked) {
+            self::$untaxedHooked = true;
+            add_filter('woocommerce_cart_totals_get_fees_from_cart_taxes', static function ($taxes, $fee) {
+                return is_object($fee) && isset($fee->object->name) && empty($fee->object->taxable)
+                    && isset(self::$untaxed[(string) $fee->object->name]) ? [] : $taxes;
+            }, 10, 2);
+        }
 
         // Payment modules boot after woocommerce_blocks_loaded. Register the Store API
         // callback immediately in that case; otherwise wait for the documented hook.
@@ -171,22 +197,103 @@ final class SurchargeFee
     }
 
     /**
-     * Prepocet hrube (vc. DPH) castky poplatku na zaklad bez DPH podle sazby
-     * platne pro aktualni kosik. Ekvivalent PS RemoveVat() + Tax::getCarrierTaxRate:
-     * z nastavene castky vc. DPH spocteme zaklad tak, aby zaklad + DPH == hruba castka.
+     * Celkova castka kosiku s DPH v okamziku woocommerce_cart_calculate_fees. WC_Cart_Totals nastavi total az po
+     * poplatcich (get_total('edit') je tu 0, PAY-C-03), zbozi po slevach i doprava uz spocitane jsou. Poplatky
+     * pridane driv se prictou s DPH, kterou jim WC dopocita az po tomto hooku: kladny sazbou sve tridy, zaporny
+     * pomerne ke zbozi a doprave.
      *
-     * Sazbu i rozdeleni (vc. slozenych sazeb) necha spocitat WC_Tax pro standardni
-     * tridu DPH a lokaci zakaznika. Kdyz je DPH vypnute nebo je sazba nulova,
-     * vraci hrubou castku beze zmeny (zaklad == gross).
+     * @param \WC_Cart $cart
+     *
+     * @return float
      */
-    private static function netFromGross(float $gross): float
+    public static function cartTotal(\WC_Cart $cart): float
+    {
+        $total = (float) $cart->get_cart_contents_total() + (float) $cart->get_cart_contents_tax()
+            + (float) $cart->get_shipping_total() + (float) $cart->get_shipping_tax();
+        foreach ($cart->get_fees() as $fee) {
+            $amount = (float) $fee->amount;
+            $total += $amount;
+            if (!wc_tax_enabled() || $cart->get_customer()->get_is_vat_exempt()
+                || (empty($fee->taxable) && isset(self::$untaxed[(string) $fee->name]))) {
+                continue;
+            }
+            if ($amount < 0.0) {
+                $total += $amount * self::negativeFeeRate($cart);
+            } elseif (!empty($fee->taxable)) {
+                $rates = \WC_Tax::get_rates((string) $fee->tax_class, $cart->get_customer());
+                $total += array_sum(array_map('wc_round_tax_total', \WC_Tax::calc_tax($amount, $rates)));
+            }
+        }
+
+        return round($total, wc_get_price_decimals());
+    }
+
+    /**
+     * Trida DPH dopravy kosiku pro poplatek, ktery patri k doprave (dobirka - PS ji pricita do dopravy se sazbou
+     * dopravce, PAY-C-04). Stejne jako WC_Tax::get_shipping_tax_rates(): pevna trida z nastaveni, u "inherit"
+     * standardni trida, kdyz ji ma nektera polozka, jinak jedina trida polozek, jinak prvni v poradi trid z nastaveni.
+     * Kosik bez polozky se zdanitelnou dopravou: null, WC dopravu nezdani a poplatek je bez DPH.
+     *
+     * @param \WC_Cart $cart
+     *
+     * @return string|null
+     */
+    public static function shippingTaxClass(\WC_Cart $cart): ?string
+    {
+        $class = (string) get_option('woocommerce_shipping_tax_class', 'inherit');
+        if ($class !== 'inherit') {
+            return $class;
+        }
+        $classes = $cart->get_cart_item_tax_classes_for_shipping();
+        // 2026-10-24 - bez polozky se zdanitelnou dopravou WC_Tax::get_shipping_tax_class_from_cart_items() vrati null a doprava
+        // je bez DPH; standardni trida tu dala dobirce 21 % (RCK-PAY-20)
+        if ($classes === []) {
+            return null;
+        }
+        if (in_array('', $classes, true)) {
+            return '';
+        }
+        if (count($classes) === 1) {
+            return (string) reset($classes);
+        }
+        foreach (\WC_Tax::get_tax_class_slugs() as $slug) {
+            if (in_array($slug, $classes, true)) {
+                return (string) $slug;
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Prepocet hrube (vc. DPH) castky poplatku na zaklad bez DPH tak, aby zaklad + DPH, kterou WC polozce
+     * dopocita, == hruba castka. Ekvivalent PS RemoveVat() + Tax::getCarrierTaxRate.
+     *
+     * Kladny poplatek WC zdani sazbou jeho tridy DPH (WC_Tax pro lokaci zakaznika, vc. slozenych sazeb). Zaporny
+     * poplatek (sleva) WC zdani pomerne podle obsahu kosiku (negativeFeeRate) - jako PS u slevy za prevod
+     * (castka_bez_dph = sleva * zaklad_bez_dph / zaklad_s_dph), zakaznikovi osvobozenemu od DPH ho nezdani vubec.
+     * Kdyz je DPH vypnute nebo je sazba nulova, vraci hrubou castku beze zmeny (zaklad == gross).
+     *
+     * @param float $gross
+     * @param \WC_Cart $cart
+     * @param string $taxClass
+     *
+     * @return float
+     */
+    private static function netFromGross(float $gross, \WC_Cart $cart, string $taxClass): float
     {
         if (!function_exists('wc_tax_enabled') || !wc_tax_enabled() || !class_exists('WC_Tax')) {
             return $gross;
         }
 
-        // Standardni trida DPH ('') - shoda s vychozim tax_class ve WC_Cart::add_fee.
-        $rates = \WC_Tax::get_rates('');
+        // 2026-10-24 - zakaznikovi osvobozenemu od DPH (firma z VIES) WC zaporny poplatek nezdani, sleva proto zustane v plne
+        // vysi jako v PS GetSlevaData (pomer bez DPH / s DPH je u nej 1); 20 dalo 16,53 (RCK-PAY-17). Kladny poplatek naopak
+        // zaklad dopocita i u nej - dobirku plati bez DPH jako v PS RemoveVat (PAY-C-05).
+        if ($gross < 0.0) {
+            return $cart->get_customer()->get_is_vat_exempt() ? $gross : $gross / (1.0 + self::negativeFeeRate($cart));
+        }
+
+        $rates = \WC_Tax::get_rates($taxClass, $cart->get_customer());
         if (empty($rates)) {
             return $gross;
         }
@@ -195,5 +302,50 @@ final class SurchargeFee
         $taxes = \WC_Tax::calc_tax($gross, $rates, true);
 
         return $gross - (float) array_sum($taxes);
+    }
+
+    /**
+     * Sazba DPH, kterou WC_Cart_Totals::get_fees_from_cart() zdani zaporny poplatek (WC 10.8.1): DPH se deli mezi tridy
+     * v pomeru nakladu z get_tax_class_costs() - zbozi po slevach, doprava a kladne poplatky, nezdanitelne naklady
+     * sazbu redi. Doprava s tridou "inherit" se pocita tridou PRVNI polozky kosiku, ne tridou, kterou WC dopravu
+     * skutecne zdanil - pomer skutecne DPH kosiku by proto u smiseneho kosiku slevu o nekolik haleru minul.
+     *
+     * @param \WC_Cart $cart
+     *
+     * @return float
+     */
+    private static function negativeFeeRate(\WC_Cart $cart): float
+    {
+        $costs = [];
+        $first = null;
+        foreach ($cart->get_cart() as $item) {
+            $product = $item['data'];
+            $class = (string) $product->get_tax_class();
+            $first = $first ?? $class;
+            $line = (float) ($item['line_total'] ?? 0.0);
+            if ($line >= 0.0) {
+                $key = $product->get_tax_status() === 'taxable' ? $class : 'non-taxable';
+                $costs[$key] = ($costs[$key] ?? 0.0) + $line;
+            }
+        }
+        $shipping = (string) get_option('woocommerce_shipping_tax_class', 'inherit');
+        $key = $shipping === 'inherit' ? (string) $first : $shipping;
+        $costs[$key] = ($costs[$key] ?? 0.0) + (float) $cart->get_shipping_total();
+        foreach ($cart->get_fees() as $fee) {
+            if ((float) $fee->amount >= 0.0) {
+                $key = !empty($fee->taxable) ? (string) $fee->tax_class : 'non-taxable';
+                $costs[$key] = ($costs[$key] ?? 0.0) + (float) $fee->amount;
+            }
+        }
+
+        $sum = array_sum($costs);
+        $rate = 0.0;
+        foreach ($costs as $class => $cost) {
+            if ($class !== 'non-taxable' && $sum > 0.0) {
+                $rate += (float) array_sum(\WC_Tax::calc_tax($cost / $sum, \WC_Tax::get_rates((string) $class)));
+            }
+        }
+
+        return $rate;
     }
 }

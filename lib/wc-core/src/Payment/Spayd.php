@@ -76,6 +76,23 @@ final class Spayd
         return $this;
     }
 
+    /**
+     * @param string $name
+     *
+     * @return self
+     */
+    public function recipientName(string $name): self
+    {
+        // 2026-10-24 - jmeno prijemce (RN, nejvys 35 znaku) ukaze bankovni aplikace u platby, ne jen cislo uctu (DRIFT-PAY-15, PS shaim_bankwire)
+        $name = trim(substr($this->clean($this->transliterate(trim($name))), 0, 35));
+        unset($this->fields['RN']);
+        if ($name !== '') {
+            $this->fields['RN'] = $name;
+        }
+
+        return $this;
+    }
+
     public function message(string $message): self
     {
         $message = $this->transliterate($message);

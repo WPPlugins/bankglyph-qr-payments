@@ -9,6 +9,7 @@ use Shaim\BankwireQr\WcCore\Bank\Iban;
 use Shaim\BankwireQr\WcCore\Payment\Gateway as BaseGateway;
 use Shaim\BankwireQr\WcCore\Payment\QrRenderer;
 use Shaim\BankwireQr\WcCore\Payment\Spayd;
+use Shaim\BankwireQr\WcCore\Payment\SurchargeFee;
 use Shaim\BankwireQr\WcCore\VariableSymbol;
 use Throwable;
 use WC_Order;
@@ -215,7 +216,7 @@ class Gateway extends BaseGateway
     }
 
     /**
-     * Vraci zapornou castku pro SurchargeFee (sleva = zaporny priplatek).
+     * Vraci zapornou castku vcetne DPH pro SurchargeFee (sleva = zaporny priplatek, zaklad dopocita SurchargeFee).
      * Zaokrouhluje na 2 des. mista; vraci 0.0 kdyz zadna sleva neni.
      *
      * @param \WC_Cart $cart
@@ -229,9 +230,11 @@ class Gateway extends BaseGateway
             return 0.0;
         }
 
-        $base     = (float) $cart->get_subtotal();
+        // 2026-10-24 - sleva je vcetne DPH (PAY-C-06), procento proto z mezisouctu zbozi s DPH; minimum jako v PS proti
+        // celkove castce s dopravou - get_total('edit') je v hooku poplatku 0, sleva s minimem by nikdy neplatila.
+        $base     = (float) $cart->get_subtotal() + (float) $cart->get_subtotal_tax();
         $minimum = max(0.0, (float) str_replace(',', '.', (string) $this->get_option('discount_min_total', '0')));
-        if ($minimum > 0.0 && method_exists($cart, 'get_total') && (float) $cart->get_total('edit') < $minimum) {
+        if ($minimum > 0.0 && SurchargeFee::cartTotal($cart) < $minimum) {
             return 0.0;
         }
         $excludedRoles = array_filter(array_map('sanitize_key', preg_split('/[\s,;]+/', (string) $this->get_option('discount_excluded_roles', '')) ?: []));
@@ -449,13 +452,30 @@ class Gateway extends BaseGateway
     }
 
     /**
+     * @param string $currency
+     * @param string $iban
+     *
+     * @return bool
+     */
+    private function qrCurrencyMismatch(string $currency, string $iban): bool
+    {
+        // 2026-10-24 - QR jen v mene uctu: bez uctu zadaneho pro menu je ucet s ceskym IBANem korunovy a jiny eurovy, jinak by Kc sly na eurovy ucet (RCK-INV-100, jako faktura)
+        $currency = strtoupper($currency);
+        if ($this->currencyAccount($currency) !== null || ($currency !== 'CZK' && trim((string) $this->get_option('eur_iban')) !== '')) {
+            return false;
+        }
+
+        return $currency !== (strncmp(strtoupper(ltrim($iban)), 'CZ', 2) === 0 ? 'CZK' : 'EUR');
+    }
+
+    /**
      * Sestavi SPAYD string (CZ QR Platba) pres jadro Spayd.
      */
     private function buildSpayd(WC_Order $order): ?string
     {
         $currency = $order->get_currency();
         $iban     = $this->resolveIban($currency);
-        if ($iban === '') {
+        if ($iban === '' || $this->qrCurrencyMismatch($currency, $iban)) {
             return null;
         }
 
@@ -465,6 +485,7 @@ class Gateway extends BaseGateway
         $spayd = (new Spayd($iban, $bic !== '' ? $bic : null))
             ->amount((float) $order->get_total())
             ->currency($order->get_currency())
+            ->recipientName((string) $this->get_option('creditor_name', ''))
             ->variableSymbol($this->variableSymbol($order))
             ->message($message);
 
@@ -481,6 +502,9 @@ class Gateway extends BaseGateway
      */
     private function cachedSkQrDataUri(WC_Order $order, string $iban, string $bic): string
     {
+        if ($this->qrCurrencyMismatch((string) $order->get_currency(), $iban)) {
+            return '';
+        }
         $normalizedIban = strtoupper(preg_replace('/\s+/', '', $iban) ?? '');
         $amount         = number_format((float) $order->get_total(), 2, '.', '');
         $vs             = $this->variableSymbol($order);
@@ -522,6 +546,9 @@ class Gateway extends BaseGateway
     {
         $vs      = $this->variableSymbol($order);
         $message = str_replace('{order_number}', $order->get_order_number(), (string) $this->get_option('message'));
+        // 2026-10-24 - prijemce (BeneficiaryName, v PAY by square 1.2.0 povinny) je majitel uctu z pole Recipient name, ne
+        // nazev webu (PAY-C-07; PS bu_owner, Forga ownerName). Nazev webu zustava jen obchodu, ktery jmeno nevyplnil.
+        $beneficiary = trim((string) $this->get_option('creditor_name', ''));
         $params  = [
             'iban'               => $iban,
             'amount'             => number_format((float) $order->get_total(), 2, '.', ''),
@@ -531,7 +558,7 @@ class Gateway extends BaseGateway
             'ss'                 => '',
             'cs'                 => '0',
             'payment_note'       => $message,
-            'beneficiary_name'   => get_bloginfo('name'),
+            'beneficiary_name'   => $beneficiary !== '' ? $beneficiary : get_bloginfo('name'),
             'beneficiary_address1' => '',
             'beneficiary_address2' => '',
             'mode'               => 'full',
@@ -539,13 +566,15 @@ class Gateway extends BaseGateway
             'size'               => 256,
             'transparent'        => 'false',
         ];
+        // 2026-10-24 - WordPress uklada nazev webu escapovany, banka by prijemce v QR ukazala jako "Bob &amp; Co"
+        $params['beneficiary_name'] = html_entity_decode((string) $params['beneficiary_name'], ENT_QUOTES, 'UTF-8');
 
         $url = 'https://api.qrgenerator.sk/by-square/pay/qr.png?' . http_build_query($params);
 
         // WP HTTP API misto syroveho curl - jednotny timeout 5 s a chybove stavy.
         $response = wp_remote_get($url, [
             'timeout'    => 5,
-            'user-agent' => 'Mozilla/5.0 (compatible; bankglyph-qr-payments)',
+            'user-agent' => \Shaim\BankwireQr\WcCore\Module::USER_AGENT,
         ]);
 
         if (is_wp_error($response)) {
@@ -580,7 +609,14 @@ class Gateway extends BaseGateway
         $payload     = '';
         $qrDataUri   = '';
         $payBySquare = false;
-        if ($routing && $customerCountry !== '' && !in_array($customerCountry, ['CZ', 'SK'], true)) {
+        // 2026-10-24 - objednavka v cizi mene bez uctu v te mene spadne na hlavni ucet, ktery je pro CZK. Cesky hlavni ucet by
+        // dostal QR v EUR (SPAYD s CC:EUR, ktere banky v tuzemsku zpracovat nemusi, nebo EPC); PS ani Forga QR bez uctu v mene
+        // nedaji (PAY-C-10). Platebni udaje zustanou, slovensky (eurovy) a jiny zahranicni hlavni ucet QR dostava dal.
+        $czkAccountOnly = $currency !== 'CZK' && strncmp($iban, 'CZ', 2) === 0 && $this->currencyAccount($currency) === null
+            && trim((string) $this->get_option('eur_iban')) === '';
+        if ($czkAccountOnly) {
+            $payload = '';
+        } elseif ($routing && $customerCountry !== '' && !in_array($customerCountry, ['CZ', 'SK'], true)) {
             $payload = $this->epcPayload(
                 $iban,
                 $bic,
@@ -614,7 +650,7 @@ class Gateway extends BaseGateway
             <p style="margin:0 0 4px;"><strong><?php esc_html_e('Amount', 'bankglyph-qr-payments'); ?>:</strong> <?php echo wp_kses_post(wc_price($order->get_total(), ['currency' => $order->get_currency()])); ?></p>
             <p style="margin:0 0 8px;"><strong><?php esc_html_e('Variable symbol', 'bankglyph-qr-payments'); ?>:</strong> <?php echo esc_html($vs); ?></p>
             <?php if ($qrSrc !== '' && $payBySquare) : ?>
-                <?php // Zamerne bez vysky: obrazek API ma pomer 128:150 (dole popisny pruh), ve ctverci by se zdeformoval. ?>
+                <?php // Zamerne bez vysky: obrazek API ma pomer 128:150 (dole popisny pruh), ve ctverci by se zdeformoval.?>
                 <div style="width:180px;"><img src="<?php echo esc_attr($qrSrc); ?>" width="180" alt="<?php esc_attr_e('Pay by square', 'bankglyph-qr-payments'); ?>" style="width:180px;height:auto;" /></div>
                 <p style="margin:8px 0 0;font-size:12px;color:#777;"><?php esc_html_e('Scan the QR code (Pay by square) in your banking app.', 'bankglyph-qr-payments'); ?></p>
             <?php elseif ($qrSrc !== '') : ?>

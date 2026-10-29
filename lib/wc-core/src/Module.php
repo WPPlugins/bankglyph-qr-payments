@@ -15,6 +15,13 @@ namespace Shaim\BankwireQr\WcCore;
  */
 abstract class Module
 {
+    /**
+     * 2026-10-28 - User-Agent vsech odchozich HTTP volani pluginu: UA prohlizece jako PS moduly (vlastnik 27. 10. 2026:
+     * jeden User-Agent vsude; WordPress jinak posila WordPress/<verze>; <web>). Jiny jen tam, kde ho predepisuje API
+     * dodavatele: GO balik (e-mail uctu) a Fakturoid (nazev aplikace s e-mailem). Hlida to tests/OutgoingUserAgentTest.php.
+     */
+    public const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36';
+
     /** Stable machine id, e.g. "bankwire_qr". Used as the enable/disable key. */
     abstract public function id(): string;
 

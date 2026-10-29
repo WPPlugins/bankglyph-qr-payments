@@ -81,6 +81,7 @@ final class Module extends CoreModule
 
         // Sleva za platbu prevodem: SurchargeFee s zapornou hodnotou.
         // Label zobrazujeme jen kdyz je skutecne sleva nenulova.
+        // 2026-10-24 - sleva se zadava vcetne DPH jako v PS: pevnych 20 = o 20 mene, ne 24,20 (PAY-C-06).
         SurchargeFee::register(
             'shaim_bankwire',
             static function (): string {
@@ -88,7 +89,9 @@ final class Module extends CoreModule
             },
             static function ($cart): float {
                 return (new Gateway())->calculateDiscount($cart);
-            }
+            },
+            true,
+            true
         );
     }
 }

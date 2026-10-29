@@ -72,7 +72,11 @@ final class PublicRuntime
         }
 
         $module->install();
-        self::flushRewriteRules($module);
+        // plugins_loaded bezi driv, nez WordPress vytvori globalni WP_Rewrite.
+        // Registraci endpointu i flush proto odlozime na init (jako SoloRuntime).
+        add_action('init', static function () use ($module) {
+            self::flushRewriteRules($module);
+        }, 99);
         self::migrateSettings($module);
         update_option($option, $version, false);
     }

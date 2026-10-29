@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.2
 WC tested up to: 10.8
-Stable tag: 1.0.5
+Stable tag: 1.0.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -32,7 +32,7 @@ The plugin calls `https://api.qrgenerator.sk/by-square/pay/qr.png` only when Woo
 
 The GET query contains the IBAN, order amount and currency, the current due date, variable symbol, an empty specific symbol, constant symbol `0`, recipient message, the store name as beneficiary name, and image rendering options. The merchant-defined recipient message is sent after `{order_number}` is replaced. The service returns a Pay by square PNG. BIC/SWIFT and separate customer name, email, billing, or shipping fields are not added to the request.
 
-Like any server-side HTTP request, the service receives the shop server IP address. The request uses a fixed User-Agent containing the public plugin slug.
+Like any server-side HTTP request, the service receives the shop server IP address. The request uses a fixed web browser User-Agent.
 
 A successful PNG is stored in the WooCommerce order and reused while the IBAN and amount remain unchanged. A failed request is cached for 10 minutes before another request can be attempted. The request timeout is 5 seconds.
 
@@ -82,6 +82,12 @@ No. This public version is free and WordPress.org provides its updates.
 
 == Changelog ==
 
+= 1.0.6 =
+* Added the recipient name to the Czech QR Payment code.
+* Added the recipient to the Slovak PAY by square code; no QR code is shown when no bank account is set up in the order currency (for example a CZK order with only a EUR account).
+* Fixed shop names with special characters such as & being shown as HTML entities in the QR payment.
+* Fixed the tax and minimum amount of the bank transfer discount; VAT-exempt customers now get the full discount.
+
 = 1.0.5 =
 * Switched the source strings to English; Czech and Slovak are regular translations now.
 * Added a link to rate the plugin on WordPress.org to the settings page.
@@ -101,4 +107,3 @@ No. This public version is free and WordPress.org provides its updates.
 
 = 1.0.0 =
 * Initial public release as a standalone free plugin.
-
