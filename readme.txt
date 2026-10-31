@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.2
 WC tested up to: 10.8
-Stable tag: 1.0.6
+Stable tag: 1.0.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -81,6 +81,9 @@ No. This public version is free and WordPress.org provides its updates.
 4. Payment instructions and the generated SPAYD QR code after an order is placed.
 
 == Changelog ==
+
+= 1.0.7 =
+* Fixed missing QR images in transactional e-mails sent through Brevo: the e-mail now links to a PNG stored on the shop server.
 
 = 1.0.6 =
 * Added the recipient name to the Czech QR Payment code.

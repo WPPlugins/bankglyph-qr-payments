@@ -28,8 +28,8 @@ use WC_Order;
  * core class and rendered with QrRenderer::svg(). The distinction is purely
  * IBAN-prefix-based -- no separate "CZ/SK mode" setting needed.
  *
- * E-mails carry the QR as a PNG embedded via Content-ID: Gmail drops both inline
- * SVG and data URI images, Outlook, Yahoo and Seznam drop inline SVG.
+ * E-mails link to a PNG stored in the shop uploads. CID remains a fallback when
+ * uploads are unavailable; Brevo transactional mail does not support CID images.
  *
  * Discount: registered via SurchargeFee with a negative amount so the cart
  * totals update live on the checkout page.
@@ -348,8 +348,8 @@ class Gateway extends BaseGateway
     }
 
     /**
-     * Ulozi PNG z data URI pro embedEmailImages() a vrati odkaz cid: na nej. Jiny vstup nez PNG
-     * data URI vrati prazdny retezec, takze se do e-mailu nedostane rozbity obrazek.
+     * PNG zustava v uploads i po odeslani, aby ho klient mohl nacist pozdeji. Nazev je
+     * vazany na tajemstvi e-shopu, ne na verejne platebni udaje. Bez uploads zustane CID.
      *
      * @param string $dataUri
      *
@@ -361,6 +361,35 @@ class Gateway extends BaseGateway
         $png    = strncmp($dataUri, $prefix, strlen($prefix)) === 0 ? base64_decode(substr($dataUri, strlen($prefix)), true) : false;
         if ($png === false || $png === '') {
             return '';
+        }
+
+        $uploads = wp_upload_dir(null, false);
+        if (empty($uploads['error'])) {
+            $directory = $uploads['basedir'] . '/shaim-bankwire-qr';
+            $filename = hash_hmac('sha256', $png, wp_salt('auth')) . '.png';
+            $path = $directory . '/' . $filename;
+            if (!is_file($path) && wp_mkdir_p($directory)) {
+                if (!class_exists('WP_Filesystem_Direct')) {
+                    require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php';
+                    require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php';
+                }
+                $filesystem = new \WP_Filesystem_Direct(null);
+                $temporary = tempnam($directory, 'qr-');
+                if ($temporary !== false) {
+                    if (file_put_contents($temporary, $png) === strlen($png)) {
+                        // tempnam vytvori 0600; staticky obrazek musi precist take webovy server.
+                        $stat = stat($directory);
+                        chmod($temporary, $stat['mode'] & 0000666); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- WP_Filesystem_Direct::chmod skips changing 0600 to 0644.
+                        $filesystem->move($temporary, $path);
+                    }
+                    if (is_file($temporary)) {
+                        wp_delete_file($temporary);
+                    }
+                }
+            }
+            if (is_file($path)) {
+                return $uploads['baseurl'] . '/shaim-bankwire-qr/' . $filename;
+            }
         }
 
         $cid = 'shaim-bankwire-qr-' . substr(hash('sha256', $png), 0, 20);
