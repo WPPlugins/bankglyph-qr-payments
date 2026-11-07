@@ -50,13 +50,15 @@ abstract class BlocksSupport extends AbstractPaymentMethodType
 
     /**
      * @param array<string,mixed> $settings
-     * @return array{allowedMethods:string[],providerMethods:array<string,string>}
+     * @return array{allowedMethods:string[],providerMethods:array<string,string>,paymentMethodLabel:string}
      */
     protected function parityData(array $settings): array
     {
+        // Anglicky msgid: trida jde i do verejneho pluginu na WordPress.org (wporg/BankwireQr/metadata.json).
         return [
-            'allowedMethods'  => Gateway::parseShippingMethods((string) ($settings['allowed_shipping_methods'] ?? '')),
-            'providerMethods' => Gateway::parseProviderMethods((string) ($settings['provider_methods'] ?? '')),
+            'allowedMethods'     => Gateway::parseShippingMethods((string) ($settings['allowed_shipping_methods'] ?? '')),
+            'providerMethods'    => Gateway::parseProviderMethods((string) ($settings['provider_methods'] ?? '')),
+            'paymentMethodLabel' => __('Payment method', 'bankglyph-qr-payments'),
         ];
     }
 

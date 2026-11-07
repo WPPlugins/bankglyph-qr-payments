@@ -21,6 +21,22 @@ final class SurchargeFee
     /** @var array<string,true> nazvy nezdanitelnych poplatku, ktere pridal tento pozadavek */
     private static array $untaxed = [];
 
+    private static bool $blocksGuardHooked = false;
+
+    /**
+     * 2026-11-05 - DX2-BLOK-02: platba ze session, podle ktere se v tomto pozadavku naposledy pocitaly poplatky kosiku.
+     * null = poplatky se jeste nepocitaly.
+     */
+    private static ?string $feeMethod = null;
+
+    /**
+     * 2026-11-05 - R1E-BLOK-01: poplatky celeho kosiku (vsech kopii tridy i cizich pluginu) a platba, podle ktere vysly,
+     * zachycene pred prvni kontrolou odeslani (viz snapshotBlocksCheckout). null = neni co porovnat.
+     *
+     * @var array{method:string,fees:array<string,string>}|null
+     */
+    private static ?array $checkoutFees = null;
+
     /**
      * @param string|callable $label      popisek polozky v souhrnu kosiku. Platebni moduly
      *                                    bootuji uz na plugins_loaded (aby brana stihla naskocit
@@ -47,6 +63,14 @@ final class SurchargeFee
     {
         if (self::$storeApiNamespace === '') {
             self::$storeApiNamespace = 'shaim-surcharge-' . $gatewayId;
+        }
+
+        // 2026-11-05 - DX2-BLOK-02: odeslani blokove pokladny pocita poplatky podle platby ze session (viz guardBlocksCheckout).
+        if (!self::$blocksGuardHooked) {
+            self::$blocksGuardHooked = true;
+            add_action('woocommerce_cart_calculate_fees', [self::class, 'startFeeRun'], 0);
+            add_action('woocommerce_store_api_checkout_update_order_from_request', [self::class, 'snapshotBlocksCheckout'], 9, 2);
+            add_action('woocommerce_store_api_checkout_update_order_from_request', [self::class, 'guardBlocksCheckout'], 10, 2);
         }
 
         add_action('woocommerce_cart_calculate_fees', static function ($cart) use ($gatewayId, $label, $amount, $taxable, $amountIncludesTax, $taxClass): void {
@@ -147,6 +171,97 @@ final class SurchargeFee
         WC()->session->set('chosen_payment_method', $paymentMethod);
     }
 
+    /**
+     * Zacatek prepoctu poplatku kosiku (woocommerce_cart_calculate_fees s prioritou 0, pred poplatky plateb).
+     *
+     * @param mixed $cart
+     */
+    public static function startFeeRun($cart): void
+    {
+        self::$feeMethod = function_exists('WC') && WC()->session !== null ? (string) WC()->session->get('chosen_payment_method') : '';
+    }
+
+    /**
+     * 2026-11-05 - R1E-BLOK-01: poplatky, se kterymi WooCommerce objednavku z kosiku prave vytvoril, zachytime pred
+     * prvni kontrolou (priorita 9, kontroly maji 10). Kazdy samostatny plugin (Dobirka, Hotove, Prevod s QR, BankGlyph)
+     * nese vlastni kopii teto tridy a prvni kontrola kosik prepocita, takze kopie, ktera by poplatky cetla az pri sve
+     * kontrole, by uz videla poplatky platby z pozadavku a rozdil neposoudila.
+     *
+     * @param mixed $order
+     * @param mixed $request
+     */
+    public static function snapshotBlocksCheckout($order, $request): void
+    {
+        self::$checkoutFees = self::$feeMethod !== null && function_exists('WC') && WC()->cart instanceof \WC_Cart
+            ? ['method' => self::$feeMethod, 'fees' => self::cartFees(WC()->cart)]
+            : null;
+    }
+
+    /**
+     * 2026-11-05 - DX2-BLOK-02: blokova pokladna posila zvolenou platbu do WC session samostatnym pozadavkem Store API
+     * a soubezny pozadavek tehoz zakaznika (ulozeni adresy, vyber vydejniho mista) ji muze prepsat predchozi platbou,
+     * protoze WC_Session_Handler::save_data zapisuje celou session. Odeslani pokladny spocita poplatky podle platby ze
+     * session a platbu z pozadavku nastavi az potom (CheckoutTrait::update_order_from_request), takze objednavka by odesla
+     * s priplatkem jine platby (lokalne 30 ze 100 soubeznych kol, objednavka prevodem s poplatkem dobirky). Kdyz poplatky
+     * kosiku pro platbu z pozadavku vychazi jinak, objednavku zastavime: odpoved 409 nese prepocitany kosik, zakaznik
+     * uvidi spravnou cenu a objednavku odesle znovu. Porovnavaji se vsechny poplatky kosiku (R1E-BLOK-01), takze rozhodnuti
+     * nezavisi na tom, kolik kopii tridy v obchode je a v jakem poradi bezi.
+     *
+     * @param mixed $order
+     * @param mixed $request
+     */
+    public static function guardBlocksCheckout($order, $request): void
+    {
+        $charged = self::$checkoutFees;
+        $requested = $order instanceof \WC_Order ? (string) $order->get_payment_method() : '';
+        if ($requested === ''
+            || $charged === null
+            || $requested === $charged['method']
+            || !$request instanceof \WP_REST_Request
+            || $request->get_method() !== 'POST'
+            || !function_exists('WC')
+            || WC()->session === null
+            || !(WC()->cart instanceof \WC_Cart)
+        ) {
+            return;
+        }
+
+        // WooCommerce 10 uz session na platbu z pozadavku prepnul sam (CheckoutTrait::update_order_from_request); prepocet
+        // i dalsi odeslani musi pocitat s platbou, kterou zakaznik odeslal, i na verzi, ktera to nedela.
+        WC()->session->set('chosen_payment_method', $requested);
+        WC()->cart->calculate_totals();
+        if (self::cartFees(WC()->cart) === $charged['fees']) {
+            return;
+        }
+
+        // Anglicky msgid: trida jde i do verejneho pluginu na WordPress.org (wporg/BankwireQr/metadata.json).
+        $message = __('The order price changed with the selected payment method. Please check the order summary and place the order again.', 'bankglyph-qr-payments');
+        if (class_exists('Automattic\\WooCommerce\\StoreApi\\Exceptions\\RouteException')) {
+            throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException('shaim_surcharge_payment_changed', esc_html($message), 409);
+        }
+
+        throw new \RuntimeException(esc_html($message));
+    }
+
+    /**
+     * Poplatky kosiku po prepoctu (WC_Cart_Totals jim doplni total a tax): id poplatku => "castka|DPH" na 4 desetinna
+     * mista, aby porovnani nezaviselo na drobnem rozdilu v plovouci carce.
+     *
+     * @return array<string,string>
+     */
+    private static function cartFees(\WC_Cart $cart): array
+    {
+        $fees = [];
+        foreach ($cart->get_fees() as $key => $fee) {
+            $props = is_object($fee) ? get_object_vars($fee) : [];
+            $total = $props['total'] ?? $props['amount'] ?? 0;
+            $tax = $props['tax'] ?? 0;
+            $fees[(string) $key] = sprintf('%.4F|%.4F', is_numeric($total) ? (float) $total : 0.0, is_numeric($tax) ? (float) $tax : 0.0);
+        }
+
+        return $fees;
+    }
+
     public static function enqueueCheckoutTriggers(): void
     {
         $isCheckout = function_exists('is_checkout') && is_checkout();
@@ -163,6 +278,11 @@ final class SurchargeFee
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
         );
 
+        // 2026-11-04 - #64: odpoved na volbu platby nese i adresu ze serveru a extensionCartUpdate by s ni prepsal pole,
+        // ktera navstevnik jeste neodeslal (WC 8.2 az 9.4 vzdy, WC 10 podle priznaku, ktery shodi i starsi dobihajici ulozeni
+        // zakaznika). Platba adresu nemeni, proto ji z odpovedi odebereme (middleware apiFetch nad davkou Store API); soucty s
+        // priplatkem se prevezmou beze zmeny a pozadavek zustane v davce s ulozenim zakaznika, jinak by soubezne pozadavky
+        // jedne WC session mohly navzajem prepsat chosen_payment_method nebo adresu.
         $script = '(function(w,d){'
             . 'if(!w.shaimSurchargeClassic){w.shaimSurchargeClassic=true;'
             . 'd.addEventListener("change",function(e){'
@@ -173,6 +293,12 @@ final class SurchargeFee
             . 'var store;try{store=w.wp.data.select("wc/store/payment");}catch(e){return;}'
             . 'if(!store||typeof store.getActivePaymentMethod!=="function"){return;}'
             . 'var wanted=null,sent=null,busy=false;w.shaimSurchargeBlocks=true;'
+            . 'function own(r){return !!r&&!!r.data&&r.data.namespace===' . $namespace . ';}'  // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_json_encode s JSON_HEX_* je bezpecny JS kontext
+            . 'function drop(c){if(c){delete c.billing_address;delete c.shipping_address;}}'
+            . 'if(w.wp.apiFetch&&typeof w.wp.apiFetch.use==="function"){w.wp.apiFetch.use(function(o,n){'
+            . 'var q=o.data&&o.data.requests,p=n(o);if(!Array.isArray(q)||!q.some(own)){return p;}'
+            . 'return p.then(function(r){var a=(r&&r.responses)||[];q.forEach(function(x,i){'
+            . 'if(own(x)&&a[i]&&a[i].body){drop(a[i].body);drop(a[i].body.data&&a[i].body.data.cart);}});return r;});});}'
             . 'function flush(){if(busy||wanted===null||wanted===sent){return;}'
             . 'var method=wanted,result;sent=method;busy=true;'
             . 'function done(){busy=false;flush();}'

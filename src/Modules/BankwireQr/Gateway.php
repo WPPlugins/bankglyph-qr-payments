@@ -6,6 +6,7 @@ namespace Shaim\BankwireQr\WcSuite\Modules\BankwireQr;
 
 use PHPMailer\PHPMailer\PHPMailer;
 use Shaim\BankwireQr\WcCore\Bank\Iban;
+use Shaim\BankwireQr\WcCore\ExchangeRate;
 use Shaim\BankwireQr\WcCore\Payment\Gateway as BaseGateway;
 use Shaim\BankwireQr\WcCore\Payment\QrRenderer;
 use Shaim\BankwireQr\WcCore\Payment\Spayd;
@@ -167,13 +168,15 @@ class Gateway extends BaseGateway
                 'default' => 'no',
             ],
             'vs_source' => [
-                'title'   => __('Variable symbol', 'bankglyph-qr-payments'),
-                'type'    => 'select',
-                'options' => [
-                    'order_number' => __('Order number', 'bankglyph-qr-payments'),
-                    'order_id'     => __('Order ID', 'bankglyph-qr-payments'),
+                'title'       => __('Variable symbol', 'bankglyph-qr-payments'),
+                'type'        => 'select',
+                'options'     => [
+                    'order_number'   => __('Order number', 'bankglyph-qr-payments'),
+                    'order_id'       => __('Order ID', 'bankglyph-qr-payments'),
+                    'invoice_number' => __('Invoice number', 'bankglyph-qr-payments'),
                 ],
-                'default' => 'order_number',
+                'default'     => 'order_number',
+                'description' => __('Invoice number is used only when the order already has an invoice the first time the payment details are shown, usually in the order e-mail: the invoice must be issued at the status set in Order status after selecting payment. With PDF Invoices & Packing Slips, the invoice must exist before the first order e-mail; an invoice created only as an attachment of that e-mail is too late. Otherwise the order number is used. Once shown, the symbol of the order does not change.', 'bankglyph-qr-payments'),
             ],
             'message' => [
                 'title'       => __('Message to recipient', 'bankglyph-qr-payments'),
@@ -205,9 +208,12 @@ class Gateway extends BaseGateway
         $this->form_fields = $this->parityFields($this->form_fields, false);
     }
 
+    /**
+     * 2026-11-04 - pevna castka je v zakladni mene obchodu, kosik v mene zakaznika. S WOOCS v rezimu vice men by jinak 20 Kc slo jako 20 EUR (RC-11).
+     */
     public function discountFixed(): float
     {
-        return abs((float) str_replace(',', '.', (string) $this->get_option('discount_fixed')));
+        return abs((float) str_replace(',', '.', (string) $this->get_option('discount_fixed'))) * ExchangeRate::woocsRate();
     }
 
     public function discountPercent(): float
@@ -233,7 +239,7 @@ class Gateway extends BaseGateway
         // 2026-10-24 - sleva je vcetne DPH (PAY-C-06), procento proto z mezisouctu zbozi s DPH; minimum jako v PS proti
         // celkove castce s dopravou - get_total('edit') je v hooku poplatku 0, sleva s minimem by nikdy neplatila.
         $base     = (float) $cart->get_subtotal() + (float) $cart->get_subtotal_tax();
-        $minimum = max(0.0, (float) str_replace(',', '.', (string) $this->get_option('discount_min_total', '0')));
+        $minimum = max(0.0, (float) str_replace(',', '.', (string) $this->get_option('discount_min_total', '0'))) * ExchangeRate::woocsRate();
         if ($minimum > 0.0 && SurchargeFee::cartTotal($cart) < $minimum) {
             return 0.0;
         }
@@ -245,7 +251,7 @@ class Gateway extends BaseGateway
             }
         }
         $discount = $fixed + ($base * $percent / 100);
-        $maximum = max(0.0, (float) str_replace(',', '.', (string) $this->get_option('discount_max_amount', '0')));
+        $maximum = max(0.0, (float) str_replace(',', '.', (string) $this->get_option('discount_max_amount', '0'))) * ExchangeRate::woocsRate();
         if ($maximum > 0.0) {
             $discount = min($discount, $maximum);
         }
@@ -265,10 +271,17 @@ class Gateway extends BaseGateway
             return ['result' => 'failure', 'redirect' => ''];
         }
 
-        $order->update_meta_data('_shaim_bankwire_variable_symbol', $this->variableSymbol($order));
-        $order->save();
+        // Cislo faktury vznikne az zmenou stavu v completeOffline() (modul Faktura ji vystavuje na woocommerce_order_status_<stav>),
+        // proto ho variableSymbol() zamrazi az pri prvnim pouziti: v e-mailu ze zmeny stavu, bez nej hned za completeOffline().
+        if ($this->get_option('vs_source') !== 'invoice_number') {
+            $order->update_meta_data('_shaim_bankwire_variable_symbol', $this->variableSymbol($order));
+            $order->save();
+        }
 
-        return $this->completeOffline($order, $this->targetOrderStatus(), __('Awaiting bank transfer payment.', 'bankglyph-qr-payments'));
+        $result = $this->completeOffline($order, $this->targetOrderStatus(), __('Awaiting bank transfer payment.', 'bankglyph-qr-payments'));
+        $this->variableSymbol($order);
+
+        return $result;
     }
 
     /**
@@ -377,9 +390,12 @@ class Gateway extends BaseGateway
                 $temporary = tempnam($directory, 'qr-');
                 if ($temporary !== false) {
                     if (file_put_contents($temporary, $png) === strlen($png)) {
-                        // tempnam vytvori 0600; staticky obrazek musi precist take webovy server.
+                        // tempnam vytvori 0600; staticky obrazek musi precist take webovy server. Prava se berou
+                        // z adresare jako pri nahravani do uploads; kdyz stat() selze, plati 0644 (vychozi prava
+                        // souboru WordPressu) - z false['mode'] by vyslo chmod 0 a PNG by zustal navzdy necitelny.
                         $stat = stat($directory);
-                        chmod($temporary, $stat['mode'] & 0000666); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- WP_Filesystem_Direct::chmod skips changing 0600 to 0644.
+                        $mode = is_array($stat) ? $stat['mode'] & 0000666 : 0644;
+                        chmod($temporary, $mode); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- WP_Filesystem_Direct::chmod skips changing 0600 to 0644.
                         $filesystem->move($temporary, $path);
                     }
                     if (is_file($temporary)) {
@@ -466,6 +482,26 @@ class Gateway extends BaseGateway
 
         if ($this->get_option('vs_source') === 'order_id') {
             return VariableSymbol::resolve((int) $order->get_id());
+        }
+
+        if ($this->get_option('vs_source') === 'invoice_number') {
+            // 2026-11-05 - fakturu vystavuje modul Faktura (nebo PDF Invoices & Packing Slips) na vlastni instanci objednavky
+            // a e-mail ze zmeny stavu dostava instanci z process_payment() bez jeji meta, proto se cislo cte z cerstve nactene
+            // objednavky (poradi meta jako ucetni exporty). Symbol se zamrazi hned, takze faktura vystavena az pozdeji nezmeni
+            // e-mail, QR, upominku ani parovani (parita PS shaim_bankwire 2.6.22).
+            $fresh         = wc_get_order($order->get_id());
+            $invoiceNumber = '';
+            foreach (['_shaim_faktura_number', '_wcpdf_invoice_number'] as $metaKey) {
+                $invoiceNumber = $fresh instanceof WC_Order ? trim((string) $fresh->get_meta($metaKey)) : '';
+                if ($invoiceNumber !== '') {
+                    break;
+                }
+            }
+            $vs = VariableSymbol::resolve((int) $order->get_id(), $invoiceNumber, (string) $order->get_order_number());
+            $order->update_meta_data('_shaim_bankwire_variable_symbol', $vs);
+            $order->save();
+
+            return $vs;
         }
 
         return VariableSymbol::resolve((int) $order->get_id(), (string) $order->get_order_number());

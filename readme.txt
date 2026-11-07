@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.2
 WC tested up to: 10.8
-Stable tag: 1.0.7
+Stable tag: 1.0.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -81,6 +81,11 @@ No. This public version is free and WordPress.org provides its updates.
 4. Payment instructions and the generated SPAYD QR code after an order is placed.
 
 == Changelog ==
+
+= 1.0.8 =
+* Fixed the bank transfer discount with the WOOCS currency switcher: the fixed discount, the minimum order total and the maximum discount are set in the shop base currency and are now converted to the currency of the customer's cart.
+* Fixed the block checkout: when a parallel request of the same customer (for example saving the address) overwrote the selected payment method, the order could be placed with the discount or fee of a different payment method. The order is now stopped, the order summary shows the total for the selected payment method and the customer places the order again.
+* Added the invoice number as a variable symbol option. It is used when the order already has an invoice the first time the payment details are shown, for example when the invoice is issued at the order status set after selecting the payment. With PDF Invoices & Packing Slips the invoice must exist before the first order e-mail. Otherwise the order number is used.
 
 = 1.0.7 =
 * Fixed missing QR images in transactional e-mails sent through Brevo: the e-mail now links to a PNG stored on the shop server.

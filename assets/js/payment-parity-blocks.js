@@ -70,7 +70,7 @@
 					key: 'method',
 					value: selectedMethod,
 					onChange: function ( event ) { setSelectedMethod( event.target.value ); },
-					'aria-label': 'Platebni metoda',
+					'aria-label': settings.paymentMethodLabel,
 					required: true
 				}, codes.map( function ( code ) {
 					return createElement( 'option', { key: code, value: code }, decodeEntities( providerMethods[ code ] ) );
