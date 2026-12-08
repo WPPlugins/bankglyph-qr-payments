@@ -10,6 +10,13 @@ namespace Shaim\BankwireQr\WcCore\Payment;
  */
 final class SurchargeFee
 {
+    /**
+     * 2026-11-11 - BAL-A-04 (#73 bod D): meta radku poplatku objednavky s ID brany, pro kterou poplatek v kosiku vznikl
+     * (viz tagOrderFee). Zmena platby v panelu Zmena objednavky podle ni odebere poplatky puvodni platby i tehdy, kdyz
+     * se radek jmenuje jinak nez popisek v administraci (jiny jazyk obchodu, rucne prejmenovany radek).
+     */
+    public const GATEWAY_META = '_shaim_fee_gateway';
+
     private static bool $triggerHooked = false;
 
     private static bool $storeApiHooked = false;
@@ -36,6 +43,16 @@ final class SurchargeFee
      * @var array{method:string,fees:array<string,string>}|null
      */
     private static ?array $checkoutFees = null;
+
+    private static bool $orderFeeHooked = false;
+
+    /**
+     * 2026-11-11 - BAL-A-04: poplatky, ktere tato kopie tridy pridala v poslednim prepoctu kosiku: nazev => ID brany.
+     * Nuluje se na zacatku kazdeho prepoctu (startFeeRun), takze odpovida poplatkum, ze kterych WooCommerce zaklada radky.
+     *
+     * @var array<string,string>
+     */
+    private static array $gatewayFees = [];
 
     /**
      * @param string|callable $label      popisek polozky v souhrnu kosiku. Platebni moduly
@@ -73,6 +90,13 @@ final class SurchargeFee
             add_action('woocommerce_store_api_checkout_update_order_from_request', [self::class, 'guardBlocksCheckout'], 10, 2);
         }
 
+        // 2026-11-11 - BAL-A-04: radek poplatku objednavky si zapamatuje branu (klasicka i blokova pokladna zakladaji radky
+        // pres WC_Checkout::create_order_fee_lines()).
+        if (!self::$orderFeeHooked) {
+            self::$orderFeeHooked = true;
+            add_action('woocommerce_checkout_create_order_fee_item', [self::class, 'tagOrderFee'], 10, 3);
+        }
+
         add_action('woocommerce_cart_calculate_fees', static function ($cart) use ($gatewayId, $label, $amount, $taxable, $amountIncludesTax, $taxClass): void {
             if (!($cart instanceof \WC_Cart) || !function_exists('WC') || WC()->session === null) {
                 return;
@@ -104,6 +128,7 @@ final class SurchargeFee
                 self::$untaxed[$name] = true;
             }
             $cart->add_fee($name, $fee, $feeTaxable, (string) $class);
+            self::$gatewayFees[$name] = $gatewayId;
         });
 
         // 2026-10-24 - WC_Cart_Totals rozdeli DPH kazdeho zaporneho poplatku mezi polozky kosiku i tehdy, kdyz je
@@ -179,6 +204,27 @@ final class SurchargeFee
     public static function startFeeRun($cart): void
     {
         self::$feeMethod = function_exists('WC') && WC()->session !== null ? (string) WC()->session->get('chosen_payment_method') : '';
+        self::$gatewayFees = [];
+    }
+
+    /**
+     * 2026-11-11 - BAL-A-04: radku poplatku, ktery z kosiku zaklada WooCommerce (woocommerce_checkout_create_order_fee_item),
+     * ulozi ID brany, kdyz poplatek v poslednim prepoctu pridala tato kopie tridy. Poplatek ciziho pluginu znacku nedostane.
+     *
+     * @param mixed $item
+     * @param mixed $feeKey
+     * @param mixed $fee
+     */
+    public static function tagOrderFee($item, $feeKey, $fee): void
+    {
+        if (!$item instanceof \WC_Order_Item_Fee || !is_object($fee) || !isset($fee->name)) {
+            return;
+        }
+
+        $gatewayId = self::$gatewayFees[(string) $fee->name] ?? '';
+        if ($gatewayId !== '') {
+            $item->add_meta_data(self::GATEWAY_META, $gatewayId, true);
+        }
     }
 
     /**

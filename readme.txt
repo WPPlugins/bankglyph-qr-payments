@@ -2,11 +2,11 @@
 Contributors: dominikshaim
 Tags: QR platba, bankovní převod, spayd, pay by square, woocommerce
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 WC requires at least: 8.2
 WC tested up to: 10.8
-Stable tag: 1.0.8
+Stable tag: 1.0.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -81,6 +81,11 @@ No. This public version is free and WordPress.org provides its updates.
 4. Payment instructions and the generated SPAYD QR code after an order is placed.
 
 == Changelog ==
+
+= 1.0.9 =
+* Fixed the bank transfer discount being applied when the selected shipping method is not one of those for which the payment method is offered.
+* The help text names the payment method as it appears in the WooCommerce payment settings.
+* The Czech language pack now includes the texts added in version 1.0.8.
 
 = 1.0.8 =
 * Fixed the bank transfer discount with the WOOCS currency switcher: the fixed discount, the minimum order total and the maximum discount are set in the shop base currency and are now converted to the currency of the customer's cart.

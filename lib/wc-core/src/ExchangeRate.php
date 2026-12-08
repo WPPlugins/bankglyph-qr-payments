@@ -13,6 +13,8 @@ namespace Shaim\BankwireQr\WcCore;
  * (ZDPH par. 4 odst. 8): k datu z historie modulu Cnb, jinak aktualnim
  * kurzem z raw mapy "CZK za jednotku meny" v option shaim_kurz_cnb_rates.
  * Ta je i fallbackem perUnit() pro starsi instalace bez marzovych kurzu.
+ * Souborove ucetni exporty (perUnitOnDay) dokladu starsimu nez historie kurzu
+ * aktualni kurz nedaji (Woo#164).
  *
  * WC-core je bundlovan v kazdem solo pluginu, takze tento helper je vzdy
  * dostupny bez zavislosti na treti class (Cnb::class atd.).
@@ -32,6 +34,9 @@ final class ExchangeRate
      * plugin bez zavislosti na tride modulu Cnb.
      */
     private const HISTORY_TABLE = 'shaim_kurz_cnb_history';
+
+    /** Den bez horni meze pro historicRates(): posledni zaznam kazde meny, kterou historie vede (Woo#164). */
+    private const HISTORY_ANY_DAY = '9999-12-31';
 
     /** @var array<string,array<string,float>> kurzy k datu, memo v ramci requestu */
     private static array $historyCache = [];
@@ -172,6 +177,69 @@ final class ExchangeRate
      */
     public static function perUnitOn(string $from, string $to, string $date): float
     {
+        return self::dated($from, $to, $date, false);
+    }
+
+    /**
+     * Vraci kolik CZK odpovidalo 1 jednotce $currency k danemu dni.
+     *
+     * @param string $currency ISO kod cizi meny (napr. 'EUR', 'USD')
+     * @param string $date     datum Y-m-d; prazdne = aktualni kurz
+     * @param string $base     ISO kod domaci meny (vychozi 'CZK')
+     *
+     * @return float Kladna hodnota = kurz; 0.0 = kurz neznamy.
+     */
+    public static function czkPerUnitOn(string $currency, string $date, string $base = 'CZK'): float
+    {
+        return self::perUnitOn($currency, $base, $date);
+    }
+
+    /**
+     * 2026-11-14 - Woo#164: kurz souboroveho ucetniho exportu jen ke dni dokladu. Jako perUnitOn(), ale doklad starsi nez
+     * historie kurzu sve meny (modul Kurzy CNB / ECB zapnuty az po nem, zpetne historii nedoplni) nedostane aktualni kurz:
+     * vraci 0.0, export ho vynecha jako doklad bez kurzu (Woo#154) a ABRA Flexi XML kurz neposle a prepocte doklad svym
+     * listkem. Drive se takovy doklad zauctoval dnesnim kurzem. PS bere kurz zmrazeny v objednavce (conversion_rate,
+     * shaim_kurz_cnb_order), Forga kurz objednavky (exchange_rate), dnesni kurz doklad nedostane ani tam. Bez historie
+     * (modul Kurzy nikdy nebezel) a u meny, kterou historie nevede, zustava aktualni kurz jako u perUnitOn().
+     *
+     * @param string $from ISO kod zdrojove meny
+     * @param string $to   ISO kod cilove meny
+     * @param string $date datum dokladu Y-m-d; prazdne = aktualni kurz
+     *
+     * @return float Kladna hodnota = kurz; 0.0 = kurz ke dni dokladu neznamy.
+     */
+    public static function perUnitOnDay(string $from, string $to, string $date): float
+    {
+        return self::dated($from, $to, $date, true);
+    }
+
+    /**
+     * 2026-11-14 - Woo#164: kolik CZK odpovidalo 1 jednotce $currency ke dni dokladu, bez aktualniho kurzu pro doklad starsi
+     * nez historie kurzu (perUnitOnDay()).
+     *
+     * @param string $currency ISO kod cizi meny
+     * @param string $date     datum dokladu Y-m-d; prazdne = aktualni kurz
+     * @param string $base     ISO kod domaci meny (vychozi 'CZK')
+     *
+     * @return float Kladna hodnota = kurz; 0.0 = kurz ke dni dokladu neznamy.
+     */
+    public static function czkPerUnitOnDay(string $currency, string $date, string $base = 'CZK'): float
+    {
+        return self::perUnitOnDay($currency, $base, $date);
+    }
+
+    /**
+     * Kurz k datu pro perUnitOn() a perUnitOnDay().
+     *
+     * @param string $from    ISO kod zdrojove meny
+     * @param string $to      ISO kod cilove meny
+     * @param string $date    datum Y-m-d; prazdne = aktualni kurz
+     * @param bool   $dayOnly ucetni export: doklad starsi nez historie kurzu aktualni kurz nedostane (Woo#164)
+     *
+     * @return float Kladna hodnota = kurz; 0.0 = kurz neznamy.
+     */
+    private static function dated(string $from, string $to, string $date, bool $dayOnly): float
+    {
         $from = strtoupper(trim($from));
         $to = strtoupper(trim($to));
         $date = trim($date);
@@ -182,7 +250,8 @@ final class ExchangeRate
                 $rate = 1.0;
             } else {
                 $rate = $date !== '' ? self::historicRate($from, $to, $date) : 0.0;
-                if ($rate <= 0.0) {
+                // 2026-11-14 - Woo#164: doklad starsi nez historie kurzu dostal v ucetnim exportu dnesni kurz
+                if ($rate <= 0.0 && !($dayOnly && $date !== '' && self::predatesHistory($from, $to, $date))) {
                     $rate = self::legacyRate($from, $to);
                 }
             }
@@ -198,17 +267,27 @@ final class ExchangeRate
     }
 
     /**
-     * Vraci kolik CZK odpovidalo 1 jednotce $currency k danemu dni.
+     * 2026-11-14 - Woo#164: je den dokladu starsi nez historie kurzu nektere z obou men? Historie menu vede (ma k ni
+     * nejaky zaznam), ale k danemu dni ani drive zadny: modul Kurzy zacal kurzy ukladat az po dokladu a zpetne je
+     * nedoplni. Zakladni mena obchodu v historii neni (kurz 1), mena, kterou historie nevede, se nepocita.
      *
-     * @param string $currency ISO kod cizi meny (napr. 'EUR', 'USD')
-     * @param string $date     datum Y-m-d; prazdne = aktualni kurz
-     * @param string $base     ISO kod domaci meny (vychozi 'CZK')
+     * @param string $from ISO kod zdrojove meny
+     * @param string $to   ISO kod cilove meny
+     * @param string $date datum dokladu Y-m-d
      *
-     * @return float Kladna hodnota = kurz; 0.0 = kurz neznamy.
+     * @return bool
      */
-    public static function czkPerUnitOn(string $currency, string $date, string $base = 'CZK'): float
+    private static function predatesHistory(string $from, string $to, string $date): bool
     {
-        return self::perUnitOn($currency, $base, $date);
+        $tracked = self::historicRates(self::HISTORY_ANY_DAY);
+        $onDay = self::historicRates($date);
+        foreach ([$from, $to] as $code) {
+            if (isset($tracked[$code]) && !isset($onDay[$code])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function adjustedRate(string $from, string $to): float

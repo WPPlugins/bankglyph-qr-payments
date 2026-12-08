@@ -58,7 +58,7 @@ final class Module extends CoreModule
     {
         return [
             __('It adds bank transfer payment to checkout with a QR code that the customer can use to pay from a mobile banking app without retyping the account number.', 'bankglyph-qr-payments'),
-            __('The module has no settings page of its own - everything is under WooCommerce - Settings - Payments - Bank transfer (QR payment), where you must also enable the payment method (it is disabled by default).', 'bankglyph-qr-payments'),
+            __('The module has no settings page of its own - everything is under WooCommerce - Settings - Payments - Shaim - Bank transfer + QR, where you must also enable the payment method (it is disabled by default).', 'bankglyph-qr-payments'),
             __('For the QR code to be generated, enter an IBAN, or an account number and bank code; without them, the payment method is offered but the code is missing.', 'bankglyph-qr-payments'),
             __('The customer sees the QR code on the order confirmation page and in the order e-mail.', 'bankglyph-qr-payments'),
             __('Enable a bank transfer discount by entering a fixed amount or percentage - it is recalculated in the cart as soon as this payment method is selected.', 'bankglyph-qr-payments'),

@@ -235,6 +235,11 @@ class Gateway extends BaseGateway
         if ($fixed <= 0.0 && $percent <= 0.0) {
             return 0.0;
         }
+        // 2026-11-19 - Woo#215 (jako zaokrouhleni dobirky): prvni prepocet po zmene dopravy bezi s prevodem jeste v session;
+        // sleva plati jen u dopravy, kde se prevod nabizi (pole Povolene dopravni metody brany, is_available())
+        if (!$this->shippingMethodAllowed((string) $this->get_option('allowed_shipping_methods', ''))) {
+            return 0.0;
+        }
 
         // 2026-10-24 - sleva je vcetne DPH (PAY-C-06), procento proto z mezisouctu zbozi s DPH; minimum jako v PS proti
         // celkove castce s dopravou - get_total('edit') je v hooku poplatku 0, sleva s minimem by nikdy neplatila.
